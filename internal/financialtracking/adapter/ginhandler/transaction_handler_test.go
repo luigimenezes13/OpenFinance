@@ -248,8 +248,8 @@ func TestImportFromProviderEndpoint(t *testing.T) {
 			server.provider = &fakeProvider{
 				name: "mock",
 				transactions: []openfinance.ProviderTransaction{
-					{ProviderTransactionID: "tx-1", Description: "Taxi", AmountInCents: -2350, CurrencyCode: "BRL", OccurredAt: time.Now().Add(-24 * time.Hour)},
-					{ProviderTransactionID: "tx-2", Description: "Salary", AmountInCents: 350000, CurrencyCode: "BRL", OccurredAt: time.Now().Add(-48 * time.Hour)},
+					{ProviderTransactionID: "tx-1", Description: "Taxi", AmountInCents: -2350, CurrencyCode: "BRL", OccurredAt: time.Now().Add(-24 * time.Hour), Settlement: openfinance.SettlementSettled},
+					{ProviderTransactionID: "tx-2", Description: "Salary", AmountInCents: 350000, CurrencyCode: "BRL", OccurredAt: time.Now().Add(-48 * time.Hour), Settlement: openfinance.SettlementSettled},
 				},
 			}
 		})
@@ -279,7 +279,7 @@ func TestImportFromProviderEndpoint(t *testing.T) {
 			server.provider = &fakeProvider{
 				name: "mock",
 				transactions: []openfinance.ProviderTransaction{
-					{ProviderTransactionID: "tx-1", Description: "Taxi", AmountInCents: -2350, CurrencyCode: "BRL", OccurredAt: time.Now().Add(-24 * time.Hour)},
+					{ProviderTransactionID: "tx-1", Description: "Taxi", AmountInCents: -2350, CurrencyCode: "BRL", OccurredAt: time.Now().Add(-24 * time.Hour), Settlement: openfinance.SettlementSettled},
 				},
 			}
 		})
@@ -380,7 +380,7 @@ func TestBalanceChangesOnlyThroughImport(t *testing.T) {
 			server.provider = &fakeProvider{
 				name: "mock",
 				transactions: []openfinance.ProviderTransaction{
-					{ProviderTransactionID: "tx-1", Description: "Taxi", AmountInCents: -2350, CurrencyCode: "BRL", OccurredAt: time.Now().Add(-24 * time.Hour)},
+					{ProviderTransactionID: "tx-1", Description: "Taxi", AmountInCents: -2350, CurrencyCode: "BRL", OccurredAt: time.Now().Add(-24 * time.Hour), Settlement: openfinance.SettlementSettled},
 				},
 				balance: &openfinance.ProviderBalance{AmountInCents: 7_777_00, CurrencyCode: "BRL", AsOf: time.Now()},
 			}

@@ -119,7 +119,7 @@ func (u *ImportFromProviderUseCase) Execute(ctx context.Context, input ImportFro
 	balance := targetAccount.Balance()
 	currency := balance.Currency()
 
-	imported, err := toImportedTransactions(userID, accountID, currency, connection.provider, providerTransactions)
+	imported, err := toImportedTransactions(userID, accountID, currency, connection.provider, settledOnly(providerTransactions))
 	if err != nil {
 		return ImportFromProviderOutput{}, err
 	}
@@ -240,6 +240,21 @@ func (u *ImportFromProviderUseCase) resolveConnection(targetAccount *account.Acc
 	}
 
 	return connection{provider: providerName, providerAccountID: providerAccountID}, nil
+}
+
+// settledOnly holds pending transactions back until the Transaction aggregate
+// learns about settlement and reconciles a pending one into its settled form.
+// Until then, importing a pending transaction would duplicate it once it
+// settles, and a scheduled one would abort the import with its future date.
+func settledOnly(providerTransactions []openfinance.ProviderTransaction) []openfinance.ProviderTransaction {
+	settled := make([]openfinance.ProviderTransaction, 0, len(providerTransactions))
+	for _, providerTransaction := range providerTransactions {
+		if providerTransaction.Settlement != openfinance.SettlementSettled {
+			continue
+		}
+		settled = append(settled, providerTransaction)
+	}
+	return settled
 }
 
 // toImportedTransactions transforma cada ProviderTransaction em aggregate,

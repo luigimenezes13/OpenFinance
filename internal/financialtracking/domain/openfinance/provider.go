@@ -44,7 +44,19 @@ type ProviderTransaction struct {
 
 	// OccurredAt é quando a transação aconteceu na instituição, em UTC.
 	OccurredAt time.Time
+
+	// Settlement is SettlementPending or SettlementSettled. A pending
+	// transaction may carry a future OccurredAt (a scheduled payment), and
+	// the adapter passes it through: whether a future date is acceptable is
+	// the aggregate's decision, not the adapter's.
+	Settlement string
 }
+
+// Settlement vocabulary of ProviderTransaction.
+const (
+	SettlementPending = "pending"
+	SettlementSettled = "settled"
+)
 
 // ProviderBalance é o saldo que o provedor informa para uma conta.
 //
