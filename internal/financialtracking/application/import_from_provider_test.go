@@ -25,7 +25,14 @@ func providerTransaction(providerID string, amountInCents int64, description str
 		AmountInCents:         amountInCents,
 		CurrencyCode:          "BRL",
 		OccurredAt:            time.Now().Add(-24 * time.Hour).UTC(),
+		Settlement:            openfinance.SettlementSettled,
 	}
+}
+
+func pendingProviderTransaction(providerID string, amountInCents int64, description string) openfinance.ProviderTransaction {
+	pending := providerTransaction(providerID, amountInCents, description)
+	pending.Settlement = openfinance.SettlementPending
+	return pending
 }
 
 type importScenario struct {
@@ -112,6 +119,32 @@ func TestImportFromProvider(t *testing.T) {
 		require.True(t, ok, "a provider transaction is born with an external reference")
 		assert.Equal(t, "pluggy", importedRef.Provider())
 		assert.Equal(t, "tx-1", importedRef.ProviderTransactionID())
+	})
+
+	t.Run("should import only the settled transactions and hold the pending ones back until the aggregate learns settlement", func(t *testing.T) {
+		t.Parallel()
+
+		scenario := newImportScenario(t)
+		scheduled := pendingProviderTransaction("tx-scheduled", -20000, "Scheduled bill")
+		scheduled.OccurredAt = time.Now().Add(30 * 24 * time.Hour).UTC()
+		scenario.provider.transactions = []openfinance.ProviderTransaction{
+			providerTransaction("tx-settled", -8990, "Online store"),
+			pendingProviderTransaction("tx-pending", -1500, "Card purchase"),
+			scheduled,
+		}
+
+		output, err := scenario.execute()
+
+		require.NoError(t, err, "a pending transaction with a future date does not abort the import")
+		require.Len(t, output.TransactionIDs, 1)
+		require.Len(t, scenario.transactions.saved, 1)
+		importedRef, ok := scenario.transactions.saved[0].ExternalRef()
+		require.True(t, ok)
+		assert.Equal(t, "tx-settled", importedRef.ProviderTransactionID())
+		assert.Equal(t,
+			[]string{transaction.EventTypeImported, account.EventTypeBalanceUpdated},
+			scenario.outbox.recordedEventNames(),
+		)
 	})
 
 	t.Run("should fetch transactions and balance from the provider before opening the unit of work, so no lock is held during the network call", func(t *testing.T) {

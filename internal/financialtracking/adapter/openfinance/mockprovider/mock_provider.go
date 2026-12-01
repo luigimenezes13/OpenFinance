@@ -59,6 +59,7 @@ func (p *Provider) FetchTransactions(_ context.Context, providerAccountID string
 			AmountInCents:         amounts[index%len(amounts)],
 			CurrencyCode:          "BRL",
 			OccurredAt:            occurredAt,
+			Settlement:            openfinance.SettlementSettled,
 		})
 	}
 
