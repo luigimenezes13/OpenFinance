@@ -37,14 +37,38 @@ type Config struct {
 
 	OutboxMaxWorkers int
 	OutboxJobTimeout time.Duration
+
+	OpenFinance OpenFinance
 }
+
+// OpenFinance selects the Open Finance provider. Provider has no default,
+// for the same reason as DATABASE_URL: a process that silently falls back to
+// the mock would show synthetic money as if it were real.
+type OpenFinance struct {
+	Provider           string
+	PluggyClientID     string
+	PluggyClientSecret string
+	PluggyBaseURL      string
+}
+
+// Values accepted in OPENFINANCE_PROVIDER.
+const (
+	OpenFinanceProviderMock   = "mock"
+	OpenFinanceProviderPluggy = "pluggy"
+)
 
 const (
 	defaultHTTPAddr         = ":8080"
 	defaultShutdownTimeout  = 10 * time.Second
 	defaultOutboxMaxWorkers = 10
 	defaultOutboxJobTimeout = 30 * time.Second
+	defaultPluggyBaseURL    = "https://api.pluggy.ai"
 )
+
+var knownOpenFinanceProviders = map[string]bool{
+	OpenFinanceProviderMock:   true,
+	OpenFinanceProviderPluggy: true,
+}
 
 // Load lê e valida o ambiente.
 func Load() (Config, error) {
@@ -66,6 +90,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	openFinance, err := loadOpenFinance()
+	if err != nil {
+		return Config{}, err
+	}
 
 	return Config{
 		DatabaseURL:        databaseURL,
@@ -75,7 +103,27 @@ func Load() (Config, error) {
 		ShutdownTimeout:    defaultShutdownTimeout,
 		OutboxMaxWorkers:   outboxMaxWorkers,
 		OutboxJobTimeout:   outboxJobTimeout,
+		OpenFinance:        openFinance,
 	}, nil
+}
+
+func loadOpenFinance() (OpenFinance, error) {
+	openFinance := OpenFinance{
+		Provider:           os.Getenv("OPENFINANCE_PROVIDER"),
+		PluggyClientID:     os.Getenv("PLUGGY_CLIENT_ID"),
+		PluggyClientSecret: os.Getenv("PLUGGY_CLIENT_SECRET"),
+		PluggyBaseURL:      valueOr(os.Getenv("PLUGGY_BASE_URL"), defaultPluggyBaseURL),
+	}
+	if !knownOpenFinanceProviders[openFinance.Provider] {
+		return OpenFinance{}, fmt.Errorf("config: OPENFINANCE_PROVIDER must be %q or %q, got %q", OpenFinanceProviderMock, OpenFinanceProviderPluggy, openFinance.Provider)
+	}
+	if openFinance.Provider != OpenFinanceProviderPluggy {
+		return openFinance, nil
+	}
+	if openFinance.PluggyClientID == "" || openFinance.PluggyClientSecret == "" {
+		return OpenFinance{}, fmt.Errorf("config: OPENFINANCE_PROVIDER=pluggy requires PLUGGY_CLIENT_ID and PLUGGY_CLIENT_SECRET")
+	}
+	return openFinance, nil
 }
 
 // splitAndTrim quebra uma lista separada por vírgula, descartando vazios —
