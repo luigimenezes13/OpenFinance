@@ -28,7 +28,9 @@ import (
 	"github.com/luigimenezes13/financial-manager/internal/financialtracking/adapter/entrepo"
 	"github.com/luigimenezes13/financial-manager/internal/financialtracking/adapter/ginhandler"
 	"github.com/luigimenezes13/financial-manager/internal/financialtracking/adapter/openfinance/mockprovider"
+	"github.com/luigimenezes13/financial-manager/internal/financialtracking/adapter/openfinance/pluggyprovider"
 	"github.com/luigimenezes13/financial-manager/internal/financialtracking/application"
+	"github.com/luigimenezes13/financial-manager/internal/financialtracking/domain/openfinance"
 	identityentrepo "github.com/luigimenezes13/financial-manager/internal/identity/adapter/entrepo"
 	identityginhandler "github.com/luigimenezes13/financial-manager/internal/identity/adapter/ginhandler"
 	"github.com/luigimenezes13/financial-manager/internal/identity/adapter/ginmiddleware"
@@ -37,6 +39,7 @@ import (
 	"github.com/luigimenezes13/financial-manager/internal/platform/config"
 	"github.com/luigimenezes13/financial-manager/internal/platform/db"
 	"github.com/luigimenezes13/financial-manager/internal/platform/httpmiddleware"
+	"github.com/luigimenezes13/financial-manager/internal/platform/pluggy"
 )
 
 func main() {
@@ -99,7 +102,7 @@ func run(logger *slog.Logger) error {
 	accounts := entrepo.NewAccountRepository(entClient)
 	transactions := entrepo.NewTransactionRepository(entClient)
 	categories := entrepo.NewCategoryRepository(entClient, unitOfWork)
-	provider := mockprovider.New()
+	provider := newOpenFinanceProvider(configuration.OpenFinance)
 
 	users := identityentrepo.NewUserRepository(identityClient)
 	// Qual verificador entra é decidido em tempo de COMPILAÇÃO (ver
@@ -168,6 +171,20 @@ func run(logger *slog.Logger) error {
 	)
 
 	return serve(ctx, logger, configuration, router, outboxRuntime)
+}
+
+// newOpenFinanceProvider is the only place that knows which provider runs.
+// The configuration already refused anything other than mock and pluggy.
+func newOpenFinanceProvider(configuration config.OpenFinance) openfinance.Provider {
+	if configuration.Provider != config.OpenFinanceProviderPluggy {
+		return mockprovider.New()
+	}
+	client := pluggy.New(pluggy.Config{
+		BaseURL:      configuration.PluggyBaseURL,
+		ClientID:     configuration.PluggyClientID,
+		ClientSecret: configuration.PluggyClientSecret,
+	})
+	return pluggyprovider.New(client)
 }
 
 // serve runs the HTTP server and the outbox worker side by side until the

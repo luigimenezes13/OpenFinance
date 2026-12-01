@@ -9,6 +9,10 @@ BENCH_DB_URL    ?= postgres://$(DB_CREDENTIALS)/financial_manager_bench?sslmode=
 # Banco DESCARTÁVEL do Atlas: ele reaplica o histórico de migrations aqui pra
 # calcular o diff. Nunca apontar pra produção.
 ATLAS_DEV_URL   ?= postgres://$(DB_CREDENTIALS)/financial_manager_dev?sslmode=disable&search_path=public
+# Os alvos de run usam o mock. Para a sandbox da Pluggy:
+# make run-devauth OPENFINANCE_PROVIDER=pluggy, com PLUGGY_CLIENT_ID e
+# PLUGGY_CLIENT_SECRET exportadas no shell, nunca num arquivo.
+OPENFINANCE_PROVIDER ?= mock
 
 FT_MIGRATE_MAIN := internal/financialtracking/adapter/entrepo/ent/migrate/main.go
 FT_ENT_DIR      := internal/financialtracking/adapter/entrepo/ent
@@ -20,7 +24,7 @@ ID_ENT_DIR      := internal/identity/adapter/entrepo/ent
 # Sobe a API localmente contra o Postgres do compose. Exige um
 # GOOGLE_CLIENT_ID de verdade e um ID token do Google nas requisições.
 run: db-up
-	DATABASE_URL="$(DATABASE_URL)" go run ./cmd/api
+	DATABASE_URL="$(DATABASE_URL)" OPENFINANCE_PROVIDER="$(OPENFINANCE_PROVIDER)" go run ./cmd/api
 
 # Sobe a API com AUTENTICAÇÃO FALSA, pra testar à mão sem frontend: o token
 # passa a ser um e-mail (`Authorization: Bearer voce@example.com`).
@@ -31,7 +35,7 @@ run: db-up
 # nesta build.
 run-devauth: db-up
 	DATABASE_URL="$(DATABASE_URL)" GOOGLE_CLIENT_ID="ignorado-no-devauth" \
-		go run -tags devauth ./cmd/api
+		OPENFINANCE_PROVIDER="$(OPENFINANCE_PROVIDER)" go run -tags devauth ./cmd/api
 
 # Testes unitários: domínio e application. Sem banco, sem rede. Roda também
 # os packages que só existem sob a tag devauth, senão eles nunca seriam

@@ -100,6 +100,9 @@ docker compose --profile api up --build
 | `HTTP_ADDR` | não | Default `:8080`. |
 | `OUTBOX_MAX_WORKERS` | não | Entregas de evento em paralelo neste processo. Default `10`. |
 | `OUTBOX_JOB_TIMEOUT` | não | Tempo máximo de uma entrega, no formato `30s` ou `2m`. Default `30s`. |
+| `OPENFINANCE_PROVIDER` | sim | `mock` ou `pluggy`. Sem default, como o `DATABASE_URL`: cair no mock sem avisar mostraria dinheiro sintético como se fosse real. Os alvos `make run` e `make run-devauth` passam `mock`. |
+| `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` | com `pluggy` | Credenciais da Pluggy. Exporte no shell; nunca em arquivo versionado. |
+| `PLUGGY_BASE_URL` | não | Default `https://api.pluggy.ai`. Os testes apontam para um servidor falso. |
 
 ## Endpoints
 
