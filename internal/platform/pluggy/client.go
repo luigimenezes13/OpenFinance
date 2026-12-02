@@ -55,9 +55,10 @@ func timeoutOf(config Config) time.Duration {
 	return defaultTimeout
 }
 
-// do sends an authenticated request and decodes the answer into out. A 401
-// means the cached apiKey died before its time, so the key is renewed and
-// the request repeated exactly once; a second 401 is returned as is.
+// do sends an authenticated request and decodes the answer into out. A 401,
+// or a 403 about the key, means the cached apiKey died before its time, so the
+// key is renewed and the request repeated exactly once; a second refusal is
+// returned as is.
 func (c *Client) do(ctx context.Context, method string, path string, body any, out any) error {
 	err := c.send(ctx, method, path, body, out)
 	if !errors.Is(err, ErrUnauthorized) {
@@ -113,10 +114,21 @@ func (c *Client) exchange(request *http.Request, out any) error {
 	}
 	defer response.Body.Close()
 
+	if response.StatusCode == http.StatusForbidden {
+		return refusalFrom(response.Body)
+	}
 	if err := classifyStatus(response.StatusCode); err != nil {
 		return err
 	}
 	return decode(response.Body, out)
+}
+
+func refusalFrom(body io.Reader) error {
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return fmt.Errorf("%w: read response: %w", ErrUnavailable, err)
+	}
+	return classifyForbidden(raw)
 }
 
 func encode(body any) (io.Reader, error) {

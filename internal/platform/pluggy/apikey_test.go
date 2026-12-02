@@ -100,3 +100,46 @@ func TestAPIKeyCache(t *testing.T) {
 		assert.Len(t, fake.requestsTo(http.MethodGet, "/accounts/acc-1"), 2)
 	})
 }
+
+func TestAPIKeyRefusedWithForbidden(t *testing.T) {
+	t.Parallel()
+
+	forbiddingAllBut := func(apiKey string) http.HandlerFunc {
+		return func(writer http.ResponseWriter, request *http.Request) {
+			if request.Header.Get("X-API-KEY") != apiKey {
+				respondJSON(writer, http.StatusForbidden, refusalJSON("API_KEY_MISSING_OR_INVALID"))
+				return
+			}
+			respondJSON(writer, http.StatusOK, bankAccountJSON)
+		}
+	}
+
+	t.Run("should renew the apiKey once and repeat the request after a 403 about the key", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFakePluggy(t, map[string]http.HandlerFunc{
+			"GET /accounts/acc-1": forbiddingAllBut("key-2"),
+		})
+
+		account, err := fake.client().GetAccount(context.Background(), "acc-1")
+
+		require.NoError(t, err)
+		assert.Equal(t, "acc-1", account.ID)
+		assert.Equal(t, 2, fake.authCount())
+		assert.Len(t, fake.requestsTo(http.MethodGet, "/accounts/acc-1"), 2)
+	})
+
+	t.Run("should return ErrUnauthorized when the renewed apiKey gets a 403 too", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFakePluggy(t, map[string]http.HandlerFunc{
+			"GET /accounts/acc-1": forbiddingAllBut("never-issued"),
+		})
+
+		_, err := fake.client().GetAccount(context.Background(), "acc-1")
+
+		require.ErrorIs(t, err, pluggy.ErrUnauthorized)
+		assert.Equal(t, 2, fake.authCount())
+		assert.Len(t, fake.requestsTo(http.MethodGet, "/accounts/acc-1"), 2)
+	})
+}

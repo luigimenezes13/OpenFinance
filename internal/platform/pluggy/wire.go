@@ -43,3 +43,7 @@ type authRequest struct {
 type authResponse struct {
 	APIKey string `json:"apiKey"`
 }
+
+type errorResponse struct {
+	CodeDescription string `json:"codeDescription"`
+}

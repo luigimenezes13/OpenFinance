@@ -118,6 +118,10 @@ func respondJSON(writer http.ResponseWriter, status int, body string) {
 	_, _ = writer.Write([]byte(body))
 }
 
+func refusalJSON(codeDescription string) string {
+	return fmt.Sprintf(`{"code":403,"codeDescription":%q,"message":"refused"}`, codeDescription)
+}
+
 func respondWith(status int, body string) http.HandlerFunc {
 	return func(writer http.ResponseWriter, _ *http.Request) {
 		respondJSON(writer, status, body)
