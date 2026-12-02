@@ -20,6 +20,7 @@ var portErrors = []struct {
 }{
 	{transport: pluggy.ErrUnauthorized, port: openfinance.ErrProviderUnavailable},
 	{transport: pluggy.ErrConsentRejected, port: openfinance.ErrConsentExpired},
+	{transport: pluggy.ErrForbidden, port: openfinance.ErrProviderUnavailable},
 	{transport: pluggy.ErrNotFound, port: openfinance.ErrProviderUnavailable},
 	{transport: pluggy.ErrRateLimited, port: openfinance.ErrProviderUnavailable},
 	{transport: pluggy.ErrUnavailable, port: openfinance.ErrProviderUnavailable},

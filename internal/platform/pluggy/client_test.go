@@ -43,7 +43,7 @@ func TestErrorClassification(t *testing.T) {
 		status  int
 		wantErr error
 	}{
-		{name: "should classify 403 as a rejected consent", status: http.StatusForbidden, wantErr: pluggy.ErrConsentRejected},
+		{name: "should classify a 403 without a known code as forbidden", status: http.StatusForbidden, wantErr: pluggy.ErrForbidden},
 		{name: "should classify 404 as not found", status: http.StatusNotFound, wantErr: pluggy.ErrNotFound},
 		{name: "should classify 429 as rate limited", status: http.StatusTooManyRequests, wantErr: pluggy.ErrRateLimited},
 		{name: "should classify 500 as unavailable", status: http.StatusInternalServerError, wantErr: pluggy.ErrUnavailable},
@@ -100,4 +100,34 @@ func TestErrorClassification(t *testing.T) {
 
 		require.ErrorContains(t, err, "decode")
 	})
+}
+
+func TestForbiddenClassification(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		body    string
+		wantErr error
+	}{
+		{name: "should classify a consent code as a rejected consent", body: refusalJSON("BALANCE_CONSENT_ERROR"), wantErr: pluggy.ErrConsentRejected},
+		{name: "should not blame the consent when the IP address is not allowed", body: refusalJSON("CLIENT_IP_NOT_ALLOWED"), wantErr: pluggy.ErrForbidden},
+		{name: "should not blame the consent when the permissions are insufficient", body: refusalJSON("FORBIDDEN_INSUFFICIENT_PERMISSIONS"), wantErr: pluggy.ErrForbidden},
+		{name: "should not blame the consent when the body is not JSON", body: `<html>blocked</html>`, wantErr: pluggy.ErrForbidden},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakePluggy(t, map[string]http.HandlerFunc{
+				"GET /accounts/acc-1": respondWith(http.StatusForbidden, testCase.body),
+			})
+
+			_, err := fake.client().GetAccount(context.Background(), "acc-1")
+
+			require.ErrorIs(t, err, testCase.wantErr)
+			assert.Equal(t, 1, fake.authCount(), "the apiKey was not the problem, so it is not renewed")
+		})
+	}
 }
