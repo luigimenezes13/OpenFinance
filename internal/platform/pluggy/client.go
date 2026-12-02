@@ -124,11 +124,22 @@ func (c *Client) exchange(request *http.Request, out any) error {
 }
 
 func refusalFrom(body io.Reader) error {
-	raw, err := io.ReadAll(body)
+	raw, err := read(body)
 	if err != nil {
-		return fmt.Errorf("%w: read response: %w", ErrUnavailable, err)
+		return err
 	}
 	return classifyForbidden(raw)
+}
+
+// read drains the body before anyone parses it, because the network can still
+// fail after the headers arrived, and that is Pluggy being unavailable, not a
+// malformed answer.
+func read(body io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read response: %w", ErrUnavailable, err)
+	}
+	return raw, nil
 }
 
 func encode(body any) (io.Reader, error) {
@@ -143,7 +154,11 @@ func encode(body any) (io.Reader, error) {
 }
 
 func decode(body io.Reader, out any) error {
-	decoder := json.NewDecoder(body)
+	raw, err := read(body)
+	if err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	if err := decoder.Decode(out); err != nil {
 		return fmt.Errorf("pluggy: decode response: %w", err)
