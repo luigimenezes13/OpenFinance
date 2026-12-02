@@ -54,3 +54,26 @@ func TestCentsFrom(t *testing.T) {
 		})
 	}
 }
+
+func TestCentsFromSignAndDigits(t *testing.T) {
+	t.Parallel()
+
+	t.Run("should keep the sign of a negative amount below one real", func(t *testing.T) {
+		t.Parallel()
+
+		cents, err := centsFrom("-0.50")
+
+		require.NoError(t, err)
+		assert.Equal(t, int64(-50), cents)
+	})
+
+	for _, amount := range []json.Number{"--5", "+5", "1.-5", "1.+5", ".5", "5.", "-", "1_000", "1.2.3", "92233720368547758.08"} {
+		t.Run("should refuse "+amount.String(), func(t *testing.T) {
+			t.Parallel()
+
+			_, err := centsFrom(amount)
+
+			require.ErrorIs(t, err, errUntranslatable)
+		})
+	}
+}
