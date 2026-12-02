@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -141,5 +142,61 @@ func TestAPIKeyRefusedWithForbidden(t *testing.T) {
 		require.ErrorIs(t, err, pluggy.ErrUnauthorized)
 		assert.Equal(t, 2, fake.authCount())
 		assert.Len(t, fake.requestsTo(http.MethodGet, "/accounts/acc-1"), 2)
+	})
+}
+
+func TestAPIKeyRenewal(t *testing.T) {
+	t.Parallel()
+
+	t.Run("should not renew the apiKey again when a late 401 is about the previous one", func(t *testing.T) {
+		t.Parallel()
+
+		var refusals atomic.Int32
+		var bothSent sync.WaitGroup
+		bothSent.Add(2)
+		firstIsDone := make(chan struct{})
+		fake := newFakePluggy(t, map[string]http.HandlerFunc{
+			"GET /accounts/acc-1": func(writer http.ResponseWriter, request *http.Request) {
+				if request.Header.Get("X-API-KEY") != "key-1" {
+					respondJSON(writer, http.StatusOK, bankAccountJSON)
+					return
+				}
+				isLate := refusals.Add(1) == 2
+				bothSent.Done()
+				bothSent.Wait()
+				if isLate {
+					<-firstIsDone
+				}
+				respondJSON(writer, http.StatusUnauthorized, `{"message":"invalid apiKey","code":401}`)
+			},
+		})
+		client := fake.client()
+		results := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, err := client.GetAccount(context.Background(), "acc-1")
+				results <- err
+			}()
+		}
+
+		firstErr := <-results
+		close(firstIsDone)
+		lateErr := <-results
+
+		require.NoError(t, firstErr)
+		require.NoError(t, lateErr)
+		assert.Equal(t, 2, fake.authCount(), "the first login and a single renewal")
+	})
+
+	t.Run("should log in only once when the login itself is refused", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFakePluggy(t, nil)
+		client := pluggy.New(pluggy.Config{BaseURL: fake.server.URL, ClientID: testClientID, ClientSecret: "wrong-secret"})
+
+		_, err := client.GetAccount(context.Background(), "acc-1")
+
+		require.ErrorIs(t, err, pluggy.ErrUnauthorized)
+		assert.Len(t, fake.requestsTo(http.MethodPost, "/auth"), 1)
 	})
 }
