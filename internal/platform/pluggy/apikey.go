@@ -39,9 +39,13 @@ func (s *apiKeySource) current(ctx context.Context) (string, error) {
 	return key, nil
 }
 
-func (s *apiKeySource) invalidate() {
+// invalidate forgets the key Pluggy refused, unless another request already
+// replaced it: a late refusal of the old key says nothing about the new one.
+func (s *apiKeySource) invalidate(refused string) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	s.key = ""
+	if s.key == refused {
+		s.key = ""
+	}
 }

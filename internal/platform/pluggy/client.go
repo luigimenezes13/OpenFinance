@@ -65,21 +65,27 @@ func timeoutOf(config Config) time.Duration {
 // do sends an authenticated request and decodes the answer into out. A 401,
 // or a 403 about the key, means the cached apiKey died before its time, so the
 // key is renewed and the request repeated exactly once; a second refusal is
-// returned as is.
+// returned as is. A refused login is returned right away, since repeating it
+// with the same credentials would not help.
 func (c *Client) do(ctx context.Context, method string, path string, body any, out any) error {
-	err := c.send(ctx, method, path, body, out)
-	if !errors.Is(err, ErrUnauthorized) {
-		return err
-	}
-	c.apiKeys.invalidate()
-	return c.send(ctx, method, path, body, out)
-}
-
-func (c *Client) send(ctx context.Context, method string, path string, body any, out any) error {
 	apiKey, err := c.apiKeys.current(ctx)
 	if err != nil {
 		return err
 	}
+	err = c.send(ctx, apiKey, method, path, body, out)
+	if !errors.Is(err, ErrUnauthorized) {
+		return err
+	}
+
+	c.apiKeys.invalidate(apiKey)
+	renewedKey, err := c.apiKeys.current(ctx)
+	if err != nil {
+		return err
+	}
+	return c.send(ctx, renewedKey, method, path, body, out)
+}
+
+func (c *Client) send(ctx context.Context, apiKey string, method string, path string, body any, out any) error {
 	request, err := c.newRequest(ctx, method, path, body)
 	if err != nil {
 		return err
