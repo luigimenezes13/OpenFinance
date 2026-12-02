@@ -2,6 +2,8 @@ package pluggy
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -11,13 +13,23 @@ import (
 // payment arrives PENDING with a future date, and an upper bound would hide
 // it.
 func (c *Client) ListTransactions(ctx context.Context, accountID string, dateFrom time.Time) ([]Transaction, error) {
-	// TODO LUIGI: build the first query with url.Values: accountId always,
-	// dateFrom as dateFrom.Format(time.DateOnly) only when it is not zero,
-	// and never dateTo. Request "/v2/transactions?" + query.Encode() through
-	// c.do into a transactionPage and append its Results. While page.Next is
-	// not nil, request "/v2/transactions" + *page.Next (Pluggy hands the
-	// query string ready) and append again. Before each page, stop and
-	// return ctx.Err() if the context is done.
-	// Guided by TestListTransactions in transactions_test.go.
-	return nil, nil
+	query := url.Values{"accountId": {accountID}}
+	if !dateFrom.IsZero() {
+		query.Set("dateFrom", dateFrom.Format(time.DateOnly))
+	}
+	firstPage := "?" + query.Encode()
+
+	var transactions []Transaction
+	for next := &firstPage; next != nil; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		var page transactionPage
+		if err := c.do(ctx, http.MethodGet, "/v2/transactions"+*next, nil, &page); err != nil {
+			return nil, err
+		}
+		transactions = append(transactions, page.Results...)
+		next = page.Next
+	}
+	return transactions, nil
 }
