@@ -128,3 +128,45 @@ func TestListTransactions(t *testing.T) {
 		assert.Len(t, fake.requestsTo(http.MethodGet, "/v2/transactions"), 2, "the third page is never requested")
 	})
 }
+
+func TestListTransactionsRepeatedCursor(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name         string
+		nextAfter    map[string]string
+		wantRequests int
+	}{
+		{
+			name:         "should stop with an error when the cursor does not advance",
+			nextAfter:    map[string]string{"": "cursor-2", "cursor-2": "cursor-2"},
+			wantRequests: 2,
+		},
+		{
+			name:         "should stop with an error when the cursor goes back to an earlier page",
+			nextAfter:    map[string]string{"": "cursor-2", "cursor-2": "cursor-3", "cursor-3": "cursor-2"},
+			wantRequests: 3,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			fake := newFakePluggy(t, map[string]http.HandlerFunc{
+				"GET /v2/transactions": func(writer http.ResponseWriter, request *http.Request) {
+					next := testCase.nextAfter[request.URL.Query().Get("after")]
+					respondJSON(writer, http.StatusOK, pageJSON("tx-1", fmt.Sprintf("%q", "?accountId=acc-1&after="+next)))
+				},
+			})
+
+			transactions, err := fake.client().ListTransactions(ctx, "acc-1", time.Time{})
+
+			require.ErrorContains(t, err, "repeated cursor")
+			assert.Empty(t, transactions, "an endless listing returns no partial result")
+			assert.Len(t, fake.requestsTo(http.MethodGet, "/v2/transactions"), testCase.wantRequests)
+		})
+	}
+}
