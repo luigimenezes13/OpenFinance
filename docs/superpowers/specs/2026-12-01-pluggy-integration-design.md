@@ -671,7 +671,7 @@ O que mudou com a decisão 3: a fatia 1 não descarta mais a pendente no traduto
 | 1 | `pluggyprovider/amount.go`: `centsFrom(json.Number) (int64, error)` | decimal em string para centavos, sem float, recusando mais de duas casas e expoente | `strings.Cut`, `strconv.ParseInt`, erro embrulhado com `%w`, testes de tabela |
 | 2 | `pluggyprovider/translate.go`: `toProviderTransaction` e `toProviderBalance` | direção pelo `type`, módulo do valor, `amountInAccountCurrency`, `status` para `Settlement` (desconhecido é erro), data passando sem filtro de futuro, fatura de cartão negativa, `AsOf` | `switch` sem fallthrough e com `default` que devolve erro, ponteiro para campo anulável, valor zero de `time.Time` |
 | 3 | `platform/pluggy/transactions.go`: corpo de `ListTransactions` | seguir `next` até `null`, acumulando resultados e parando se o `ctx` for cancelado | `for` como único laço, `append` e capacidade, `ctx.Err()`, `url.Values` |
-| 4 | `platform/pluggy/apikey.go`: `current(ctx)` e `invalidate()` | devolver o apiKey em cache, renovar com `POST /auth` quando faltar ou passar de ~110 min, e no `do` renovar uma vez só depois de um 401 | `sync.Mutex` com `defer Unlock`, receptor ponteiro, por que o mutex não pode ser copiado (`go vet` avisa) |
+| 4 | `platform/pluggy/apikey.go`: `current(ctx)` e `invalidate(refused)` | devolver o apiKey em cache, renovar com `POST /auth` quando faltar ou passar de ~110 min, e no `do` renovar uma vez só depois de a chave ser recusada (§9.5) | `sync.Mutex` com `defer Unlock`, receptor ponteiro, por que o mutex não pode ser copiado (`go vet` avisa) |
 
 ### Testes que guiam os TODO
 
@@ -684,7 +684,7 @@ O que mudou com a decisão 3: a fatia 1 não descarta mais a pendente no traduto
 | compra em USD com `amountInAccountCurrency` sai em BRL | TODO 2 |
 | saldo de `CREDIT` 500.00 vira -50000; `updatedAt` ausente dá erro | TODO 2 |
 | cursor: o servidor falso devolve três páginas; o cliente faz três chamadas e junta tudo; `ctx` cancelado para no meio; a URL não leva `dateTo` | TODO 3 |
-| duas chamadas seguidas fazem um `POST /auth` só; 401 renova uma vez e repete; segundo 401 devolve `ErrUnauthorized` | TODO 4 |
+| duas chamadas seguidas fazem um `POST /auth` só; chave recusada (§9.5) renova uma vez e repete; segunda recusa devolve `ErrUnauthorized` | TODO 4 |
 | 429 e 503 viram `openfinance.ErrProviderUnavailable` | §9.5 (pronto pelo Engenheiro) |
 | `ImportFromProvider` com uma `settled` e uma `pending` grava só a `settled` | guarda da fatia 1 (pronto pelo Engenheiro) |
 
