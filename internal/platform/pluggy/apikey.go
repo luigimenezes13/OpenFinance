@@ -21,19 +21,27 @@ type apiKeySource struct {
 	fetch     func(ctx context.Context) (string, error)
 }
 
+// current returns the cached key, or fetches and caches a new one when there
+// is none or it expired. A failed fetch leaves the cache untouched.
 func (s *apiKeySource) current(ctx context.Context) (string, error) {
-	// TODO LUIGI: return the cached key while it is valid. When there is no
-	// key yet, or time.Now() is past expiresAt, call s.fetch(ctx), store the
-	// new key with expiresAt = now + apiKeyLifetime and return it. Hold
-	// s.mutex for the whole method with defer s.mutex.Unlock(), so two
-	// concurrent callers do not both hit POST /auth. A fetch error is
-	// returned as is and leaves the cache untouched.
-	// Guided by TestAPIKeyCache in apikey_test.go.
-	return "", nil
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	if s.key != "" && time.Now().Before(s.expiresAt) {
+		return s.key, nil
+	}
+	key, err := s.fetch(ctx)
+	if err != nil {
+		return "", err
+	}
+	s.key = key
+	s.expiresAt = time.Now().Add(apiKeyLifetime)
+	return key, nil
 }
 
 func (s *apiKeySource) invalidate() {
-	// TODO LUIGI: forget the cached key under the mutex, so the next
-	// current() fetches a new one. Client.do calls it after a 401 and then
-	// retries the request once.
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.key = ""
 }
