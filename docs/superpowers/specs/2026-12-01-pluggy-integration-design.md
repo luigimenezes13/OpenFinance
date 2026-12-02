@@ -157,12 +157,12 @@ O Open Finance Integration é upstream do Financial Tracking só pelo fato publi
 ```
 internal/platform/pluggy/                       # NOVO (fatia 1): transporte, sem regra de negócio
   client.go          Client, Config, New, do(request)
-  apikey.go          cache do apiKey com renovação e retry único em 401
+  apikey.go          cache do apiKey com renovação e retry único quando a chave é recusada (§9.5)
   accounts.go        GetAccount, ListAccounts (fatia 5)
   transactions.go    ListTransactions seguindo o cursor
   items.go           GetItem, CreateConnectToken (fatia 4)
   wire.go            DTOs de fio, valores como json.Number
-  errors.go          ErrUnauthorized, ErrConsentRejected, ErrNotFound, ErrRateLimited, ErrUnavailable
+  errors.go          ErrUnauthorized, ErrConsentRejected, ErrForbidden, ErrNotFound, ErrRateLimited, ErrUnavailable
 
 internal/financialtracking/
   domain/openfinance/
@@ -593,10 +593,16 @@ flowchart TD
 
 | Pluggy | Sentinel de `platform/pluggy` | FT | OFI |
 |---|---|---|---|
-| 401 depois de renovar o apiKey uma vez | `ErrUnauthorized` | `ErrProviderUnavailable` (credencial do app, não do usuário) | idem no BC |
-| 403 de consentimento (`BALANCE_CONSENT_ERROR` e afins) | `ErrConsentRejected` | `ErrConsentExpired` | `needs_reconnect` |
+| 401, ou 403 com `API_KEY_MISSING_OR_INVALID`, depois de renovar o apiKey uma vez | `ErrUnauthorized` | `ErrProviderUnavailable` (credencial do app, não do usuário) | idem no BC |
+| 401 no próprio `POST /auth`, sem repetir o login | `ErrUnauthorized` | `ErrProviderUnavailable` | idem no BC |
+| 403 com `BALANCE_CONSENT_ERROR` | `ErrConsentRejected` | `ErrConsentExpired` | `needs_reconnect` |
+| 403 com outro código (`CLIENT_IP_NOT_ALLOWED`, `FORBIDDEN_INSUFFICIENT_PERMISSIONS`) ou sem código legível | `ErrForbidden` | `ErrProviderUnavailable` (configuração do app, não do usuário) | idem no BC |
 | 404 | `ErrNotFound` | `ErrProviderUnavailable` | `ErrConnectionNotFound` |
-| 429, 5xx, timeout | `ErrRateLimited`, `ErrUnavailable` | `ErrProviderUnavailable` | idem |
+| 429, 5xx, timeout, conexão que cai no meio do corpo | `ErrRateLimited`, `ErrUnavailable` | `ErrProviderUnavailable` | idem |
+
+O 403 se decide pelo `codeDescription` do corpo, porque a Pluggy usa o mesmo status para chave recusada, consentimento e configuração. No OAS lido em 2026-12-02, `BALANCE_CONSENT_ERROR` é o único código de consentimento de leitura de conta, e só aparece em `GET /accounts/{id}/balance`, que a fatia 1 não chama. Os outros códigos de consentimento em 403 (`PIX_BIOMETRIC_DATA_CONSENT_NOT_AVAILABLE`, `SMART_TRANSFER_DATA_CONSENT_NOT_AVAILABLE`) são de iniciação de pagamento, fora do PR4. O consentimento que cai aparece pela saúde do Item (§9.4), na fatia 4.
+
+O cliente não segue redirecionamento, para a credencial não sair do host configurado, e recusa cursor repetido em `/v2/transactions`, para a listagem sempre terminar. Os dois viram erro sem sentinel: são resposta fora do contrato, não indisponibilidade.
 
 ### 9.6 Segredos e configuração
 
@@ -736,3 +742,4 @@ As duas travam só a fatia 3. As fatias 1 e 2 podem andar.
 |---|---|
 | 2026-12-01 | Proposta inicial. OAS público lido para resolver os pontos "a verificar" da pesquisa: cursor resolvido, e cinco divergências registradas na §2. Quatro perguntas abertas na §12. |
 | 2026-12-01 | Decisões do autor incorporadas. Decisões 1, 2 e 4 como recomendado. Decisão 3, contra a recomendação: a pendente entra no PR4, com conciliação. Desenho novo da pendente (§6, §7.4, §8, §9.2, §9.3), fatia 3 nova e fatias seguintes renumeradas (4 a 6). A fatia 1 passa a traduzir `status` para `Settlement` e a deixar a data futura passar, com a pendente segurada no use case até a fatia 3. Duas perguntas abertas (P1 e P2), que travam só a fatia 3. |
+| 2026-12-02 | §9.5 ajustada depois da revisão da fatia 1. O 403 passa a ser decidido pelo `codeDescription`: a API pública responde 403 `API_KEY_MISSING_OR_INVALID`, e não 401, quando a chave falta. Entra o sentinel `ErrForbidden` para o 403 que não é de chave nem de consentimento. Corpo interrompido conta como indisponibilidade. Registrados a recusa de redirecionamento e de cursor repetido. A sandbox ainda confirma o status da chave expirada. |
