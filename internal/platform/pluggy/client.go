@@ -42,10 +42,17 @@ func New(config Config) *Client {
 		baseURL:      strings.TrimRight(config.BaseURL, "/"),
 		clientID:     config.ClientID,
 		clientSecret: config.ClientSecret,
-		httpClient:   &http.Client{Timeout: timeoutOf(config)},
+		httpClient:   &http.Client{Timeout: timeoutOf(config), CheckRedirect: refuseRedirect},
 	}
 	client.apiKeys = &apiKeySource{fetch: client.requestAPIKey}
 	return client
+}
+
+// refuseRedirect keeps the credentials on the configured host: by default the
+// http.Client would repeat the X-API-KEY header, and on a 307 the login body
+// too, to whatever host the answer names.
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 func timeoutOf(config Config) time.Duration {
