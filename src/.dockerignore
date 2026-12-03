@@ -1,0 +1,6 @@
+Dockerfile
+Makefile
+docker-compose.yml
+*.md
+**/*_test.go
+**/testdata

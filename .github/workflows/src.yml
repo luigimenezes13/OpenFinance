@@ -116,3 +116,17 @@ jobs:
       - name: log of deprecated
         if: failure()
         run: cat "$RUNNER_TEMP/mock.log" "$RUNNER_TEMP/pluggy.log"
+
+  docker:
+    name: container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: build
+        run: docker build -t financial-manager-src:ci .
+
+      - name: the image refuses to start without a configuration
+        run: |
+          ! docker run --rm financial-manager-src:ci > error.txt 2>&1
+          grep "DATABASE_URL is required" error.txt

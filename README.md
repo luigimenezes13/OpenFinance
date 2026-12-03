@@ -2,22 +2,34 @@
 
 Gestor de gastos pessoais integrado ao Open Finance brasileiro, escrito em Go.
 
-O projeto está sendo reescrito. Por isso, o repositório tem duas partes:
-
 | Pasta | O que é |
 |---|---|
+| [`src/`](src/) | A versão atual, com a biblioteca padrão de Go e poucas camadas. |
 | [`deprecated/`](deprecated/) | A primeira versão, completa e funcionando: código, migrations, documentação e histórico de decisões. |
-| `src/` | A nova versão, com práticas de Go mais simples. Entra na próxima PR. |
 
-## Por que o código foi para `deprecated/`
-
-A nova versão nasce ao lado da antiga, e não por cima dela. Assim dá para comparar as duas e provar que respondem igual. O código foi movido sem alteração, e o CI continua compilando e testando tudo a partir da pasta nova.
-
-## Como rodar a versão atual
+## Como rodar
 
 ```sh
-cd deprecated
-make test
+cd src
+make migrate
+make run-devauth
 ```
 
-Os outros comandos, as variáveis de ambiente e os endpoints estão no [README de `deprecated/`](deprecated/README.md). Todos rodam de dentro da pasta.
+Os outros comandos, as variáveis de ambiente e as rotas estão no [README de `src/`](src/README.md).
+
+## Cuidado: as duas versões usam o mesmo banco
+
+O `financial_manager` local é um só. Dentro de `deprecated/`, dois comandos **apagam esse banco**, com os dados que o `src/` gravou:
+
+- `make migrate-apply`
+- `make db-reset`
+
+Para aplicar migrations sem perder nada, use `make migrate`, dentro de `src/`.
+
+## Por que há duas versões
+
+A primeira versão é também um estudo de Domain-Driven Design e Clean Architecture em Go. Esse estudo está inteiro em `deprecated/`, com os diagramas e as decisões.
+
+O `src/` não segue aquele desenho, de propósito. Ele é uma API de um serviço só, com um banco e um provedor, e as camadas, as interfaces e o outbox custavam mais código do que protegiam. Em Go, o caminho comum é começar com tipos concretos e pacotes por assunto, e criar a abstração quando aparece o segundo uso. No `src/`, a única interface do produto é a do provedor de Open Finance, que tem dois: o mock e a Pluggy.
+
+As rotas, o banco e as regras de negócio são os mesmos. O CI compara as respostas das duas versões enquanto `deprecated/` existir.
