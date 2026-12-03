@@ -11,6 +11,8 @@
 #   financial_manager_dev  → banco DESCARTÁVEL do Atlas: ele reaplica o
 #                            histórico de migrations aqui pra calcular o
 #                            diff do schema. Nunca aponte isso pra produção.
+name: openfinance
+
 services:
   postgres:
     image: postgres:17-alpine
