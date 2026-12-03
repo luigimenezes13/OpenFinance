@@ -80,15 +80,19 @@ func startAPI(t *testing.T, env string, provider ledger.Provider) testAPI {
 	}
 
 	db := postgrestest.New(t)
+	srv := httptest.NewServer(newServer(t, db, provider).Handler(nil))
+	t.Cleanup(srv.Close)
+	return testAPI{srv.URL, db, false}
+}
+
+func newServer(t *testing.T, db *sql.DB, provider ledger.Provider) *Server {
+	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	verify, err := user.NewVerifier("client-id", log)
 	if err != nil {
 		t.Fatalf("user.NewVerifier() error = %v", err)
 	}
-	s := NewServer(ledger.NewStore(db), user.NewStore(db, verify), provider, db.PingContext, log)
-	srv := httptest.NewServer(s.Handler(nil))
-	t.Cleanup(srv.Close)
-	return testAPI{srv.URL, db, false}
+	return NewServer(ledger.NewStore(db), user.NewStore(db, verify), provider, db.PingContext, log)
 }
 
 // run compares the answers of the steps with testdata/contract.
@@ -225,8 +229,9 @@ func find(t *testing.T, body []byte, path string) string {
 }
 
 var (
-	uuidPattern = regexp.MustCompile(`[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}`)
-	timePattern = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)`)
+	uuidPattern    = regexp.MustCompile(`[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}`)
+	successPattern = regexp.MustCompile(`(?m)^20[01] `)
+	timePattern    = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)`)
 )
 
 // normalize replaces what changes between runs: each uuid by its order of
