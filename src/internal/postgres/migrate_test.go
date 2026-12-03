@@ -1,0 +1,105 @@
+package postgres_test
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
+	"github.com/luigimenezes13/OpenFinance/src/internal/postgres/postgrestest"
+)
+
+func TestMigrate(t *testing.T) {
+	db := postgrestest.NewEmpty(t)
+
+	for _, want := range [][]string{{"0001_init.sql"}, nil} {
+		got, err := postgres.Migrate(t.Context(), db)
+		if err != nil {
+			t.Fatalf("Migrate() error = %v, want nil", err)
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("Migrate() mismatch (-want +got):\n%s", diff)
+		}
+	}
+}
+
+// TestMigrateMatchesDeprecated proves that both versions can use one database.
+func TestMigrateMatchesDeprecated(t *testing.T) {
+	old := postgrestest.NewEmpty(t)
+	applyDeprecated(t, old)
+	want := schema(t, old)
+	if len(want) == 0 {
+		t.Fatal("deprecated created no tables")
+	}
+
+	if diff := cmp.Diff(want, schema(t, postgrestest.New(t))); diff != "" {
+		t.Errorf("new database differs from deprecated (-deprecated +src):\n%s", diff)
+	}
+
+	if _, err := postgres.Migrate(t.Context(), old); err != nil {
+		t.Fatalf("Migrate(deprecated database) error = %v, want nil", err)
+	}
+	if diff := cmp.Diff(want, schema(t, old)); diff != "" {
+		t.Errorf("Migrate changed the deprecated database (-before +after):\n%s", diff)
+	}
+}
+
+func applyDeprecated(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, dir := range []string{"financialtracking", "identity"} {
+		files, err := filepath.Glob("../../../deprecated/migrations/" + dir + "/*.sql")
+		if err != nil {
+			t.Fatalf("list %s migrations: %v", dir, err)
+		}
+		for _, file := range files {
+			script, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("read migration: %v", err)
+			}
+			if _, err := db.ExecContext(t.Context(), string(script)); err != nil {
+				t.Fatalf("apply %s: %v", file, err)
+			}
+		}
+	}
+}
+
+// schema describes the columns, constraints and indexes of the product tables.
+func schema(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), `
+		SELECT line FROM (
+			SELECT format('%s column %s %s %s notnull=%s default=%s', a.attrelid::regclass, a.attnum, a.attname,
+				format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid)) AS line
+			FROM pg_attribute a
+			JOIN pg_class c ON c.oid = a.attrelid AND c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
+			LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+			WHERE a.attnum > 0 AND NOT a.attisdropped
+			UNION ALL
+			SELECT format('%s constraint %s %s', conrelid::regclass, conname, pg_get_constraintdef(oid))
+			FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+			UNION ALL
+			SELECT format('%s index %s', tablename, indexdef) FROM pg_indexes WHERE schemaname = 'public'
+		) AS s
+		WHERE line NOT LIKE 'schema_migrations %'
+		ORDER BY line`)
+	if err != nil {
+		t.Fatalf("read schema: %v", err)
+	}
+	defer rows.Close()
+
+	var lines []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatalf("read schema: %v", err)
+		}
+		lines = append(lines, line)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read schema: %v", err)
+	}
+	return lines
+}
