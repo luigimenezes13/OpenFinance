@@ -1,0 +1,58 @@
+# create without body
+POST /v1/accounts (Bearer ana.accounts@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}
+
+# create with broken JSON
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}
+
+# create with null
+POST /v1/accounts (Bearer ana.accounts@example.com)
+null
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"name, kind e currency são obrigatórios"}}
+
+# create with a number as name
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":1,"kind":"checking","currency":"BRL"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}
+
+# create without name
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"kind":"checking","currency":"BRL"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"name, kind e currency são obrigatórios"}}
+
+# create with an empty name
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"","kind":"checking","currency":"BRL"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"name, kind e currency são obrigatórios"}}
+
+# create without kind
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"Conta","currency":"BRL"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"name, kind e currency são obrigatórios"}}
+
+# create without currency
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"Conta","kind":"checking"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"name, kind e currency são obrigatórios"}}
+
+# rename without name
+PATCH /v1/accounts/{checking} (Bearer ana.accounts@example.com)
+{}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"name é obrigatório"}}
+
+# rename with broken JSON
+PATCH /v1/accounts/{checking} (Bearer ana.accounts@example.com)
+[]
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}

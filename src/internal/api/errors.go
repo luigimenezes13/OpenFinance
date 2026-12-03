@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
 
@@ -23,6 +24,14 @@ var errorCodes = []struct {
 	{user.ErrEmailNotVerified, http.StatusForbidden, "email_not_verified"},
 	{user.ErrEmail, http.StatusUnprocessableEntity, "invalid_email"},
 	{user.ErrExternalIdentity, http.StatusUnprocessableEntity, "invalid_external_identity"},
+
+	{ledger.ErrForbidden, http.StatusForbidden, "forbidden"},
+	{ledger.ErrCurrency, http.StatusUnprocessableEntity, "invalid_currency"},
+
+	{ledger.ErrAccountID, http.StatusUnprocessableEntity, "invalid_account_id"},
+	{ledger.ErrAccountName, http.StatusUnprocessableEntity, "invalid_account_name"},
+	{ledger.ErrAccountKind, http.StatusUnprocessableEntity, "invalid_account_kind"},
+	{ledger.ErrAccountNotFound, http.StatusNotFound, "account_not_found"},
 }
 
 // fail answers the request with err. An unexpected error goes to the log, and

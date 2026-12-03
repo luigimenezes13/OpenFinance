@@ -1,0 +1,58 @@
+# create without body
+POST /v1/accounts (Bearer ana.accounts@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"EOF"}}
+
+# create with broken JSON
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"unexpected EOF"}}
+
+# create with null
+POST /v1/accounts (Bearer ana.accounts@example.com)
+null
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"Key: 'createAccountRequest.Name' Error:Field validation for 'Name' failed on the 'required' tag\nKey: 'createAccountRequest.Kind' Error:Field validation for 'Kind' failed on the 'required' tag\nKey: 'createAccountRequest.Currency' Error:Field validation for 'Currency' failed on the 'required' tag"}}
+
+# create with a number as name
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":1,"kind":"checking","currency":"BRL"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"json: cannot unmarshal number into Go struct field createAccountRequest.name of type string"}}
+
+# create without name
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"kind":"checking","currency":"BRL"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"Key: 'createAccountRequest.Name' Error:Field validation for 'Name' failed on the 'required' tag"}}
+
+# create with an empty name
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"","kind":"checking","currency":"BRL"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"Key: 'createAccountRequest.Name' Error:Field validation for 'Name' failed on the 'required' tag"}}
+
+# create without kind
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"Conta","currency":"BRL"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"Key: 'createAccountRequest.Kind' Error:Field validation for 'Kind' failed on the 'required' tag"}}
+
+# create without currency
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"Conta","kind":"checking"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"Key: 'createAccountRequest.Currency' Error:Field validation for 'Currency' failed on the 'required' tag"}}
+
+# rename without name
+PATCH /v1/accounts/{checking} (Bearer ana.accounts@example.com)
+{}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"Key: 'renameAccountRequest.Name' Error:Field validation for 'Name' failed on the 'required' tag"}}
+
+# rename with broken JSON
+PATCH /v1/accounts/{checking} (Bearer ana.accounts@example.com)
+[]
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"json: cannot unmarshal array into Go value of type ginhandler.renameAccountRequest"}}

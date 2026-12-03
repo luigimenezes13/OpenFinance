@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/api"
+	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
@@ -44,7 +45,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	s := api.NewServer(user.NewStore(db, verify), db.PingContext, log)
+	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), db.PingContext, log)
 	return serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
 }
 

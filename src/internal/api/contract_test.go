@@ -22,6 +22,7 @@ import (
 
 	gocmp "github.com/google/go-cmp/cmp"
 
+	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres/postgrestest"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
@@ -85,7 +86,7 @@ func newTestServer(t *testing.T, db *sql.DB) *Server {
 	if err != nil {
 		t.Fatalf("user.NewVerifier() error = %v", err)
 	}
-	return NewServer(user.NewStore(db, verify), db.PingContext, log)
+	return NewServer(ledger.NewStore(db), user.NewStore(db, verify), db.PingContext, log)
 }
 
 func openDeprecated(t *testing.T) *sql.DB {

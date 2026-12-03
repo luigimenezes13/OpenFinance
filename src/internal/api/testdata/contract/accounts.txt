@@ -1,0 +1,149 @@
+# list without accounts
+GET /v1/accounts (Bearer ana.accounts@example.com)
+200 application/json; charset=utf-8
+{"accounts":[]}
+
+# create
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"  Conta & <salário>  ","kind":"checking","currency":"BRL"}
+201 application/json; charset=utf-8
+{"id":"<uuid 1>","user_id":"<uuid 2>","name":"Conta \u0026 \u003csalário\u003e","kind":"checking","balance":0,"currency":"BRL"}
+
+# create with an unknown field and more data after the object
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"Cartão","kind":"credit_card","currency":"USD","balance":10} {"name":1}
+201 application/json; charset=utf-8
+{"id":"<uuid 3>","user_id":"<uuid 2>","name":"Cartão","kind":"credit_card","balance":0,"currency":"USD"}
+
+# create for another user
+POST /v1/accounts (Bearer bia.accounts@example.com)
+{"name":"Reserva","kind":"savings","currency":"BRL"}
+201 application/json; charset=utf-8
+{"id":"<uuid 4>","user_id":"<uuid 5>","name":"Reserva","kind":"savings","balance":0,"currency":"BRL"}
+
+# create with a blank name
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"   ","kind":"checking","currency":"BRL"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_account_name","message":"account: invalid name"}}
+
+# create with an unknown kind
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"   ","kind":"Checking","currency":"EUR"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_account_kind","message":"account: invalid kind"}}
+
+# create with an unknown currency
+POST /v1/accounts (Bearer ana.accounts@example.com)
+{"name":"   ","kind":"checking","currency":"brl"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_currency","message":"invalid currency"}}
+
+# create without credential
+POST /v1/accounts
+{
+401 application/json; charset=utf-8
+{"error":{"code":"invalid_token","message":"credencial ausente ou mal formada"}}
+
+# list
+GET /v1/accounts (Bearer ana.accounts@example.com)
+200 application/json; charset=utf-8
+{"accounts":[{"id":"<uuid 3>","name":"Cartão","kind":"credit_card","balance":0,"currency":"USD","balance_as_of":"<0 days ago, Z>","provider":null},{"id":"<uuid 1>","name":"Conta \u0026 \u003csalário\u003e","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"<0 days ago, Z>","provider":null}]}
+
+# list of another user
+GET /v1/accounts (Bearer bia.accounts@example.com)
+200 application/json; charset=utf-8
+{"accounts":[{"id":"<uuid 4>","name":"Reserva","kind":"savings","balance":0,"currency":"BRL","balance_as_of":"<0 days ago, Z>","provider":null}]}
+
+# read
+GET /v1/accounts/{checking} (Bearer ana.accounts@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta \u0026 \u003csalário\u003e","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"<0 days ago, Z>","provider":null}
+
+# read by urn
+GET /v1/accounts/urn:uuid:{checking} (Bearer ana.accounts@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta \u0026 \u003csalário\u003e","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"<0 days ago, Z>","provider":null}
+
+# read from another user
+GET /v1/accounts/{checking} (Bearer bia.accounts@example.com)
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# read an unknown account
+GET /v1/accounts/11111111-1111-4111-8111-111111111111 (Bearer ana.accounts@example.com)
+404 application/json; charset=utf-8
+{"error":{"code":"account_not_found","message":"account: not found"}}
+
+# read the zero id
+GET /v1/accounts/00000000-0000-0000-0000-000000000000 (Bearer ana.accounts@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_account_id","message":"account: invalid id"}}
+
+# read with a bad id
+GET /v1/accounts/1 (Bearer ana.accounts@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"id da conta não é um uuid válido"}}
+
+# rename
+PATCH /v1/accounts/{checking} (Bearer ana.accounts@example.com)
+{"name":" Conta corrente "}
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta corrente","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"<0 days ago, Z>","provider":null}
+
+# rename to the same name
+PATCH /v1/accounts/{checking} (Bearer ana.accounts@example.com)
+{"name":"Conta corrente"}
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta corrente","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"<0 days ago, Z>","provider":null}
+
+# rename to a blank name
+PATCH /v1/accounts/{checking} (Bearer ana.accounts@example.com)
+{"name":" "}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_account_name","message":"account: invalid name"}}
+
+# rename an account of another user
+PATCH /v1/accounts/{checking} (Bearer bia.accounts@example.com)
+{"name":" "}
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# rename an unknown account
+PATCH /v1/accounts/11111111-1111-4111-8111-111111111111 (Bearer ana.accounts@example.com)
+{"name":" "}
+404 application/json; charset=utf-8
+{"error":{"code":"account_not_found","message":"account: not found"}}
+
+# rename the zero id
+PATCH /v1/accounts/00000000-0000-0000-0000-000000000000 (Bearer ana.accounts@example.com)
+{"name":" "}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_account_id","message":"account: invalid id"}}
+
+# rename with a bad id
+PATCH /v1/accounts/1 (Bearer ana.accounts@example.com)
+{
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"id da conta não é um uuid válido"}}
+
+# read after the rename
+GET /v1/accounts/{checking} (Bearer ana.accounts@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta corrente","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"<0 days ago, Z>","provider":null}
+
+# read a connected account
+GET /v1/accounts/{card} (Bearer ana.accounts@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Cartão","kind":"credit_card","balance":-12345,"currency":"USD","balance_as_of":"<0 days ago, Z>","provider":"mock"}
+
+# rename a connected account
+PATCH /v1/accounts/{card} (Bearer ana.accounts@example.com)
+{"name":"Nubank"}
+200 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Nubank","kind":"credit_card","balance":-12345,"currency":"USD","balance_as_of":"<0 days ago, Z>","provider":"mock"}
+
+# list with a connected account
+GET /v1/accounts (Bearer ana.accounts@example.com)
+200 application/json; charset=utf-8
+{"accounts":[{"id":"<uuid 1>","name":"Conta corrente","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"<0 days ago, Z>","provider":null},{"id":"<uuid 3>","name":"Nubank","kind":"credit_card","balance":-12345,"currency":"USD","balance_as_of":"<0 days ago, Z>","provider":"mock"}]}
