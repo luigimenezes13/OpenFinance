@@ -1,0 +1,49 @@
+name: src
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # govulncheck also reads the standard library, so CI follows the latest patch.
+  GO_VERSION: 1.27.x
+
+defaults:
+  run:
+    working-directory: src
+
+jobs:
+  check:
+    name: gofmt, vet and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache-dependency-path: src/go.sum
+
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+
+      - name: go vet
+        run: |
+          go vet ./...
+          go vet -tags devauth ./...
+
+      - name: tests
+        run: |
+          go test -race -count=1 ./...
+          go test -race -count=1 -tags devauth ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
