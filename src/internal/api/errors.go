@@ -32,6 +32,15 @@ var errorCodes = []struct {
 	{ledger.ErrAccountName, http.StatusUnprocessableEntity, "invalid_account_name"},
 	{ledger.ErrAccountKind, http.StatusUnprocessableEntity, "invalid_account_kind"},
 	{ledger.ErrAccountNotFound, http.StatusNotFound, "account_not_found"},
+
+	{ledger.ErrCategoryID, http.StatusUnprocessableEntity, "invalid_category_id"},
+	{ledger.ErrCategoryName, http.StatusUnprocessableEntity, "invalid_category_name"},
+	{ledger.ErrCategoryParent, http.StatusUnprocessableEntity, "invalid_category_parent"},
+	{ledger.ErrCategoryNotFound, http.StatusNotFound, "category_not_found"},
+	{ledger.ErrRuleID, http.StatusUnprocessableEntity, "invalid_category_rule_id"},
+	{ledger.ErrRuleKeyword, http.StatusUnprocessableEntity, "invalid_category_keyword"},
+	{ledger.ErrRuleNotFound, http.StatusNotFound, "category_rule_not_found"},
+	{ledger.ErrDuplicateRule, http.StatusConflict, "duplicate_category_rule"},
 }
 
 // fail answers the request with err. An unexpected error goes to the log, and
