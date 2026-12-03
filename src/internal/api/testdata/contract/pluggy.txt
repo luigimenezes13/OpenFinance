@@ -1,0 +1,165 @@
+# account
+POST /v1/accounts (Bearer ana.pluggy@example.com)
+{"name":"Conta","kind":"checking","currency":"BRL"}
+201 application/json; charset=utf-8
+{"id":"<uuid 1>","user_id":"<uuid 2>","name":"Conta","kind":"checking","balance":0,"currency":"BRL"}
+
+# import from consent
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+409 application/json; charset=utf-8
+{"error":{"code":"consent_expired","message":"openfinance: consent expired, reconnect required: pluggy: consent rejected"}}
+
+# balance after consent
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"2000-01-01T00:00:00Z","provider":"pluggy"}
+
+# transactions after consent
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# import from blocked
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+502 application/json; charset=utf-8
+{"error":{"code":"provider_unavailable","message":"openfinance: provider unavailable: pluggy: forbidden: code \"CLIENT_IP_NOT_ALLOWED\""}}
+
+# balance after blocked
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"2000-01-01T00:00:00Z","provider":"pluggy"}
+
+# transactions after blocked
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# import from gone
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+502 application/json; charset=utf-8
+{"error":{"code":"provider_unavailable","message":"openfinance: provider unavailable: pluggy: not found"}}
+
+# balance after gone
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"2000-01-01T00:00:00Z","provider":"pluggy"}
+
+# transactions after gone
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# import from down
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+502 application/json; charset=utf-8
+{"error":{"code":"provider_unavailable","message":"openfinance: provider unavailable: pluggy: unavailable: status 503"}}
+
+# balance after down
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"2000-01-01T00:00:00Z","provider":"pluggy"}
+
+# transactions after down
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# import from rounded
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+500 application/json; charset=utf-8
+{"error":{"code":"internal_error","message":"erro interno"}}
+
+# balance after rounded
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"2000-01-01T00:00:00Z","provider":"pluggy"}
+
+# transactions after rounded
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# import from no id
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_external_ref","message":"transaction: invalid external ref"}}
+
+# balance after no id
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"2000-01-01T00:00:00Z","provider":"pluggy"}
+
+# transactions after no id
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# import from future
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_occurred_at","message":"transaction: invalid occurred at"}}
+
+# balance after future
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"2000-01-01T00:00:00Z","provider":"pluggy"}
+
+# transactions after future
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# import from no value
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+422 application/json; charset=utf-8
+{"error":{"code":"zero_amount","message":"transaction: amount must be non-zero"}}
+
+# balance after no value
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"2000-01-01T00:00:00Z","provider":"pluggy"}
+
+# transactions after no value
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# import from bank
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+201 application/json; charset=utf-8
+{"account_id":"<uuid 1>","provider":"pluggy","transaction_ids":["<uuid 3>","<uuid 4>","<uuid 5>"],"imported_count":3,"balance":123450,"currency":"BRL","balance_applied":true}
+
+# balance after bank
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":123450,"currency":"BRL","balance_as_of":"2026-10-30T12:00:00Z","provider":"pluggy"}
+
+# transactions after bank
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 3>","account_id":"<uuid 1>","amount":-4231,"currency":"BRL","occurred_at":"2026-10-20T00:00:00Z","description":"Compra tx-1","reconciled":false,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"pluggy"},{"id":"<uuid 4>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-10-19T00:00:00Z","description":"Compra tx-2","reconciled":false,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"pluggy"},{"id":"<uuid 5>","account_id":"<uuid 1>","amount":-5230,"currency":"BRL","occurred_at":"2026-10-18T00:00:00Z","description":"Foreign purchase","reconciled":false,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"pluggy"}]}
+
+# import from card
+POST /v1/transactions/import (Bearer ana.pluggy@example.com)
+{"account_id":"{account}","since":"2026-10-01T22:00:00Z"}
+201 application/json; charset=utf-8
+{"account_id":"<uuid 1>","provider":"pluggy","transaction_ids":[],"imported_count":0,"balance":-50000,"currency":"BRL","balance_applied":true}
+
+# balance after card
+GET /v1/accounts/{account} (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":-50000,"currency":"BRL","balance_as_of":"2026-10-31T12:00:00Z","provider":"pluggy"}
+
+# transactions after card
+GET /v1/transactions (Bearer ana.pluggy@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 3>","account_id":"<uuid 1>","amount":-4231,"currency":"BRL","occurred_at":"2026-10-20T00:00:00Z","description":"Compra tx-1","reconciled":false,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"pluggy"},{"id":"<uuid 4>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-10-19T00:00:00Z","description":"Compra tx-2","reconciled":false,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"pluggy"},{"id":"<uuid 5>","account_id":"<uuid 1>","amount":-5230,"currency":"BRL","occurred_at":"2026-10-18T00:00:00Z","description":"Foreign purchase","reconciled":false,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"pluggy"}]}
