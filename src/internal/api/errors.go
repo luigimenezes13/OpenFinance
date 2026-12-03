@@ -41,6 +41,15 @@ var errorCodes = []struct {
 	{ledger.ErrRuleKeyword, http.StatusUnprocessableEntity, "invalid_category_keyword"},
 	{ledger.ErrRuleNotFound, http.StatusNotFound, "category_rule_not_found"},
 	{ledger.ErrDuplicateRule, http.StatusConflict, "duplicate_category_rule"},
+
+	{ledger.ErrTransactionID, http.StatusUnprocessableEntity, "invalid_transaction_id"},
+	{ledger.ErrTransactionNotFound, http.StatusNotFound, "transaction_not_found"},
+	{ledger.ErrZeroAmount, http.StatusUnprocessableEntity, "zero_amount"},
+	{ledger.ErrOccurredAt, http.StatusUnprocessableEntity, "invalid_occurred_at"},
+	{ledger.ErrDescription, http.StatusUnprocessableEntity, "invalid_description"},
+	{ledger.ErrAssignedBy, http.StatusUnprocessableEntity, "invalid_category_assignment"},
+	{ledger.ErrPeriod, http.StatusUnprocessableEntity, "invalid_period"},
+	{ledger.ErrPage, http.StatusUnprocessableEntity, "invalid_page"},
 }
 
 // fail answers the request with err. An unexpected error goes to the log, and

@@ -1,0 +1,357 @@
+# account in BRL
+POST /v1/accounts (Bearer ana.transactions@example.com)
+{"name":"Conta","kind":"checking","currency":"BRL"}
+201 application/json; charset=utf-8
+{"id":"<uuid 1>","user_id":"<uuid 2>","name":"Conta","kind":"checking","balance":0,"currency":"BRL"}
+
+# account in USD
+POST /v1/accounts (Bearer ana.transactions@example.com)
+{"name":"Dollar","kind":"savings","currency":"USD"}
+201 application/json; charset=utf-8
+{"id":"<uuid 3>","user_id":"<uuid 2>","name":"Dollar","kind":"savings","balance":0,"currency":"USD"}
+
+# account of another user
+POST /v1/accounts (Bearer bia.transactions@example.com)
+{"name":"Bia","kind":"checking","currency":"BRL"}
+201 application/json; charset=utf-8
+{"id":"<uuid 4>","user_id":"<uuid 5>","name":"Bia","kind":"checking","balance":0,"currency":"BRL"}
+
+# category
+POST /v1/categories (Bearer ana.transactions@example.com)
+{"name":"Casa"}
+201 application/json; charset=utf-8
+{"id":"<uuid 6>","user_id":"<uuid 2>","name":"Casa","parent_id":null}
+
+# category of another user
+POST /v1/categories (Bearer bia.transactions@example.com)
+{"name":"Bia"}
+201 application/json; charset=utf-8
+{"id":"<uuid 7>","user_id":"<uuid 5>","name":"Bia","parent_id":null}
+
+# list without transactions
+GET /v1/transactions (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# record
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","amount":-1050,"occurred_at":"2026-08-01T10:00:00Z","description":"Mercado"}
+201 application/json; charset=utf-8
+{"id":"<uuid 8>","user_id":"<uuid 2>","account_id":"<uuid 1>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Mercado"}
+
+# record with a time zone and a fraction
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","amount":350000,"occurred_at":"2026-08-02T21:30:00.123456-03:00","description":"  Salário & bônus "}
+201 application/json; charset=utf-8
+{"id":"<uuid 9>","user_id":"<uuid 2>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-02T21:30:00.123456-03:00","description":"Salário \u0026 bônus"}
+
+# record in USD
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{savings}","amount":1,"occurred_at":"2026-08-03T00:00:00Z","description":"Interest"}
+201 application/json; charset=utf-8
+{"id":"<uuid 10>","user_id":"<uuid 2>","account_id":"<uuid 3>","amount":1,"currency":"USD","occurred_at":"2026-08-03T00:00:00Z","description":"Interest"}
+
+# record for another user
+POST /v1/transactions (Bearer bia.transactions@example.com)
+{"account_id":"{other account}","amount":-1050,"occurred_at":"2026-08-01T10:00:00Z","description":"Bia"}
+201 application/json; charset=utf-8
+{"id":"<uuid 11>","user_id":"<uuid 5>","account_id":"<uuid 4>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Bia"}
+
+# record with a bad account
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"1","amount":-1050,"occurred_at":"2026-08-01T10:00:00Z","description":"Mercado"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"account_id não é um uuid válido"}}
+
+# record with the zero account
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"00000000-0000-0000-0000-000000000000","amount":0,"occurred_at":"2026-08-01T10:00:00Z","description":"Mercado"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_account_id","message":"account: invalid id"}}
+
+# record with an unknown account
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"11111111-1111-4111-8111-111111111111","amount":0,"occurred_at":"2026-08-01T10:00:00Z","description":"Mercado"}
+404 application/json; charset=utf-8
+{"error":{"code":"account_not_found","message":"account: not found"}}
+
+# record in an account of another user
+POST /v1/transactions (Bearer bia.transactions@example.com)
+{"account_id":"{checking}","amount":0,"occurred_at":"2026-08-01T10:00:00Z","description":"Mercado"}
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# record without amount
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","occurred_at":"2026-08-01T10:00:00Z","description":" "}
+422 application/json; charset=utf-8
+{"error":{"code":"zero_amount","message":"transaction: amount must be non-zero"}}
+
+# record with a blank description
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","amount":-1050,"occurred_at":"2999-01-01T00:00:00Z","description":" "}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_description","message":"transaction: invalid description"}}
+
+# record in the future
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","amount":-1050,"occurred_at":"2999-01-01T00:00:00Z","description":"Mercado"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_occurred_at","message":"transaction: invalid occurred at"}}
+
+# recording does not change the balance
+GET /v1/accounts/{checking} (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Conta","kind":"checking","balance":0,"currency":"BRL","balance_as_of":"<0 days ago, Z>","provider":null}
+
+# read
+GET /v1/transactions/{market} (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 8>","account_id":"<uuid 1>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Mercado","reconciled":false,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":null}
+
+# read with a time zone and a fraction
+GET /v1/transactions/{salary} (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 9>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-03T00:30:00.123456Z","description":"Salário \u0026 bônus","reconciled":false,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":null}
+
+# read from another user
+GET /v1/transactions/{market} (Bearer bia.transactions@example.com)
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# read an unknown transaction
+GET /v1/transactions/11111111-1111-4111-8111-111111111111 (Bearer ana.transactions@example.com)
+404 application/json; charset=utf-8
+{"error":{"code":"transaction_not_found","message":"transaction: not found"}}
+
+# read the zero id
+GET /v1/transactions/00000000-0000-0000-0000-000000000000 (Bearer ana.transactions@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_transaction_id","message":"transaction: invalid id"}}
+
+# read with a bad id
+GET /v1/transactions/1 (Bearer ana.transactions@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"id da transação não é um uuid válido"}}
+
+# categorize
+PUT /v1/transactions/{market}/category (Bearer ana.transactions@example.com)
+{"category_id":"{home}"}
+200 application/json; charset=utf-8
+{"transaction_id":"<uuid 8>","category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>"}
+
+# categorize by rule
+PUT /v1/transactions/{salary}/category (Bearer ana.transactions@example.com)
+{"category_id":"{home}","assigned_by":"rule"}
+200 application/json; charset=utf-8
+{"transaction_id":"<uuid 9>","category_id":"<uuid 6>","assigned_by":"rule","assigned_at":"<0 days ago, Z>"}
+
+# categorize again
+PUT /v1/transactions/{salary}/category (Bearer ana.transactions@example.com)
+{"category_id":"{home}","assigned_by":"user"}
+200 application/json; charset=utf-8
+{"transaction_id":"<uuid 9>","category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>"}
+
+# categorize with a bad category
+PUT /v1/transactions/{market}/category (Bearer ana.transactions@example.com)
+{"category_id":"1"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"category_id não é um uuid válido"}}
+
+# categorize with the zero category
+PUT /v1/transactions/{market}/category (Bearer ana.transactions@example.com)
+{"category_id":"00000000-0000-0000-0000-000000000000","assigned_by":"x"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_id","message":"category: invalid id"}}
+
+# categorize by someone unknown
+PUT /v1/transactions/11111111-1111-4111-8111-111111111111/category (Bearer ana.transactions@example.com)
+{"category_id":"{home}","assigned_by":"User"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_assignment","message":"transaction: invalid category assignment"}}
+
+# categorize with an unknown category
+PUT /v1/transactions/{market}/category (Bearer ana.transactions@example.com)
+{"category_id":"11111111-1111-4111-8111-111111111111"}
+404 application/json; charset=utf-8
+{"error":{"code":"category_not_found","message":"category: not found"}}
+
+# categorize with a category of another user
+PUT /v1/transactions/{market}/category (Bearer ana.transactions@example.com)
+{"category_id":"{other category}"}
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# categorize a transaction of another user
+PUT /v1/transactions/{market}/category (Bearer bia.transactions@example.com)
+{"category_id":"11111111-1111-4111-8111-111111111111"}
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# categorize an unknown transaction
+PUT /v1/transactions/11111111-1111-4111-8111-111111111111/category (Bearer ana.transactions@example.com)
+{"category_id":"11111111-1111-4111-8111-111111111111"}
+404 application/json; charset=utf-8
+{"error":{"code":"transaction_not_found","message":"transaction: not found"}}
+
+# categorize the zero id
+PUT /v1/transactions/00000000-0000-0000-0000-000000000000/category (Bearer ana.transactions@example.com)
+{"category_id":"00000000-0000-0000-0000-000000000000"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_transaction_id","message":"transaction: invalid id"}}
+
+# categorize with a bad id
+PUT /v1/transactions/1/category (Bearer ana.transactions@example.com)
+{
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"id da transação não é um uuid válido"}}
+
+# list
+GET /v1/transactions (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 9>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-03T00:30:00.123456Z","description":"Salário \u0026 bônus","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null},{"id":"<uuid 10>","account_id":"<uuid 3>","amount":1,"currency":"USD","occurred_at":"2026-08-03T00:00:00Z","description":"Interest","reconciled":true,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"mock"},{"id":"<uuid 8>","account_id":"<uuid 1>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Mercado","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
+
+# list of another user
+GET /v1/transactions (Bearer bia.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 11>","account_id":"<uuid 4>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Bia","reconciled":false,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":null}]}
+
+# list by account
+GET /v1/transactions?account_id={savings} (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 10>","account_id":"<uuid 3>","amount":1,"currency":"USD","occurred_at":"2026-08-03T00:00:00Z","description":"Interest","reconciled":true,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"mock"}]}
+
+# list by account of another user
+GET /v1/transactions?account_id={other account} (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# list by category
+GET /v1/transactions?category_id={home} (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 9>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-03T00:30:00.123456Z","description":"Salário \u0026 bônus","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null},{"id":"<uuid 8>","account_id":"<uuid 1>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Mercado","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
+
+# list by period with both ends
+GET /v1/transactions?from=2026-08-01T10:00:00Z&to=2026-08-03T00:30:00.123456Z (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 9>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-03T00:30:00.123456Z","description":"Salário \u0026 bônus","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null},{"id":"<uuid 10>","account_id":"<uuid 3>","amount":1,"currency":"USD","occurred_at":"2026-08-03T00:00:00Z","description":"Interest","reconciled":true,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"mock"},{"id":"<uuid 8>","account_id":"<uuid 1>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Mercado","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
+
+# list from
+GET /v1/transactions?from=2026-08-02T21:30:00.123457-03:00 (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[]}
+
+# list to
+GET /v1/transactions?to=2026-08-01T10:00:00Z (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 8>","account_id":"<uuid 1>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Mercado","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
+
+# list to the zero date
+GET /v1/transactions?to=0001-01-01T00:00:00Z (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 9>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-03T00:30:00.123456Z","description":"Salário \u0026 bônus","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null},{"id":"<uuid 10>","account_id":"<uuid 3>","amount":1,"currency":"USD","occurred_at":"2026-08-03T00:00:00Z","description":"Interest","reconciled":true,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"mock"},{"id":"<uuid 8>","account_id":"<uuid 1>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Mercado","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
+
+# list by everything
+GET /v1/transactions?account_id={checking}&category_id={home}&from=2026-08-02T00:00:00Z&to=2026-09-01T00:00:00Z&limit=1&offset=0 (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":1,"offset":0,"transactions":[{"id":"<uuid 9>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-03T00:30:00.123456Z","description":"Salário \u0026 bônus","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
+
+# first page
+GET /v1/transactions?limit=1 (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":1,"offset":0,"transactions":[{"id":"<uuid 9>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-03T00:30:00.123456Z","description":"Salário \u0026 bônus","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
+
+# second page
+GET /v1/transactions?limit=1&offset=1 (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":1,"offset":1,"transactions":[{"id":"<uuid 10>","account_id":"<uuid 3>","amount":1,"currency":"USD","occurred_at":"2026-08-03T00:00:00Z","description":"Interest","reconciled":true,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"mock"}]}
+
+# page after the end
+GET /v1/transactions?offset=10 (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":10,"transactions":[]}
+
+# limit of zero
+GET /v1/transactions?limit=0 (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 9>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-03T00:30:00.123456Z","description":"Salário \u0026 bônus","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null},{"id":"<uuid 10>","account_id":"<uuid 3>","amount":1,"currency":"USD","occurred_at":"2026-08-03T00:00:00Z","description":"Interest","reconciled":true,"category_id":null,"assigned_by":null,"assigned_at":null,"provider":"mock"},{"id":"<uuid 8>","account_id":"<uuid 1>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Mercado","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
+
+# largest limit
+GET /v1/transactions?limit=200&offset=3 (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":200,"offset":3,"transactions":[]}
+
+# limit too large
+GET /v1/transactions?limit=201&offset=3 (Bearer ana.transactions@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_page","message":"invalid page"}}
+
+# negative limit
+GET /v1/transactions?limit=-1&account_id=00000000-0000-0000-0000-000000000000 (Bearer ana.transactions@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_page","message":"invalid page"}}
+
+# negative offset
+GET /v1/transactions?offset=-1 (Bearer ana.transactions@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_page","message":"invalid page"}}
+
+# blank filters
+GET /v1/transactions?account_id=&category_id=%20&from=&to=&limit=%20&offset=3 (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":3,"transactions":[]}
+
+# filter with spaces
+GET /v1/transactions?limit=%201%20 (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":1,"offset":0,"transactions":[{"id":"<uuid 9>","account_id":"<uuid 1>","amount":350000,"currency":"BRL","occurred_at":"2026-08-03T00:30:00.123456Z","description":"Salário \u0026 bônus","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
+
+# bad filters
+GET /v1/transactions?account_id=1&category_id=1&from=1&to=1&limit=x&offset=x (Bearer ana.transactions@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"account_id não é um uuid válido"}}
+
+# bad category filter
+GET /v1/transactions?category_id=1&from=1 (Bearer ana.transactions@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"category_id não é um uuid válido"}}
+
+# bad from
+GET /v1/transactions?from=2026-08-01&to=1 (Bearer ana.transactions@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"from precisa estar em RFC 3339 (ex: 2026-08-01T00:00:00Z)"}}
+
+# bad to
+GET /v1/transactions?to=1&limit=x (Bearer ana.transactions@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"to precisa estar em RFC 3339 (ex: 2026-08-01T00:00:00Z)"}}
+
+# bad limit
+GET /v1/transactions?limit=1.5&offset=x (Bearer ana.transactions@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"limit precisa ser um número inteiro"}}
+
+# bad offset
+GET /v1/transactions?offset=x (Bearer ana.transactions@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"offset precisa ser um número inteiro"}}
+
+# zero account filter
+GET /v1/transactions?account_id=00000000-0000-0000-0000-000000000000&category_id=00000000-0000-0000-0000-000000000000 (Bearer ana.transactions@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_account_id","message":"account: invalid id"}}
+
+# zero category filter
+GET /v1/transactions?category_id=00000000-0000-0000-0000-000000000000&from=2026-08-02T00:00:00Z&to=2026-08-01T00:00:00Z (Bearer ana.transactions@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_id","message":"category: invalid id"}}
+
+# period that ends before it starts
+GET /v1/transactions?from=2026-08-02T00:00:00Z&to=2026-08-01T00:00:00Z (Bearer ana.transactions@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_period","message":"transaction: invalid period"}}
+
+# period of one instant
+GET /v1/transactions?from=2026-08-01T10:00:00Z&to=2026-08-01T10:00:00Z (Bearer ana.transactions@example.com)
+200 application/json; charset=utf-8
+{"limit":50,"offset":0,"transactions":[{"id":"<uuid 8>","account_id":"<uuid 1>","amount":-1050,"currency":"BRL","occurred_at":"2026-08-01T10:00:00Z","description":"Mercado","reconciled":false,"category_id":"<uuid 6>","assigned_by":"user","assigned_at":"<0 days ago, Z>","provider":null}]}
