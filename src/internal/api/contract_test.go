@@ -52,42 +52,59 @@ type step struct {
 // binary with the mock provider on a new database and set CONTRACT_URL and
 // CONTRACT_DATABASE_URL. Add -update to record.
 func TestContract(t *testing.T) {
-	time.Local = time.UTC // the answers show the time zone of the process
-
-	side, url, db := "src", os.Getenv("CONTRACT_URL"), (*sql.DB)(nil)
-	if url != "" {
-		side = "deprecated"
-		db = openDeprecated(t)
-	} else {
-		db = postgrestest.New(t)
-		srv := httptest.NewServer(newTestServer(t, db).Handler(nil))
-		t.Cleanup(srv.Close)
-		url = srv.URL
-	}
-
+	a := startAPI(t, "CONTRACT_URL", mockbank.Bank{})
 	for _, script := range scripts {
-		t.Run(script.name, func(t *testing.T) {
-			p := &player{url: url, db: db, saved: map[string]string{}, seen: map[string]string{}}
-			same, changed := p.play(t, script.steps)
-
-			path := filepath.Join("testdata", "contract", script.name)
-			compare(t, path+".txt", same, *update && side == "deprecated")
-			compare(t, path+".changed."+side+".txt", changed, *update)
-			if side == "src" {
-				requireChanged(t, changed, path+".changed.deprecated.txt")
-			}
-		})
+		t.Run(script.name, func(t *testing.T) { a.run(t, script.name, script.steps) })
 	}
 }
 
-func newTestServer(t *testing.T, db *sql.DB) *Server {
+// testAPI is one of the versions, with its database.
+type testAPI struct {
+	url        string
+	db         *sql.DB
+	deprecated bool
+}
+
+// startAPI starts src with the provider. With CONTRACT_URL it starts nothing,
+// and returns the deprecated API at the URL in the variable env.
+func startAPI(t *testing.T, env string, provider ledger.Provider) testAPI {
 	t.Helper()
+	time.Local = time.UTC // the answers show the time zone of the process
+
+	if os.Getenv("CONTRACT_URL") != "" {
+		url := os.Getenv(env)
+		if url == "" {
+			t.Fatalf("%s is not set", env)
+		}
+		return testAPI{url, openDeprecated(t), true}
+	}
+
+	db := postgrestest.New(t)
 	log := slog.New(slog.DiscardHandler)
 	verify, err := user.NewVerifier("client-id", log)
 	if err != nil {
 		t.Fatalf("user.NewVerifier() error = %v", err)
 	}
-	return NewServer(ledger.NewStore(db), user.NewStore(db, verify), mockbank.Bank{}, db.PingContext, log)
+	s := NewServer(ledger.NewStore(db), user.NewStore(db, verify), provider, db.PingContext, log)
+	srv := httptest.NewServer(s.Handler(nil))
+	t.Cleanup(srv.Close)
+	return testAPI{srv.URL, db, false}
+}
+
+// run compares the answers of the steps with testdata/contract.
+func (a testAPI) run(t *testing.T, name string, steps []step) {
+	t.Helper()
+	p := &player{url: a.url, db: a.db, saved: map[string]string{}, seen: map[string]string{}}
+	same, changed := p.play(t, steps)
+
+	path := filepath.Join("testdata", "contract", name)
+	compare(t, path+".txt", same, *update && a.deprecated)
+	if a.deprecated {
+		compare(t, path+".changed.deprecated.txt", changed, *update)
+		return
+	}
+	compare(t, path+".changed.src.txt", changed, *update)
+	requireChanged(t, changed, path+".changed.deprecated.txt")
 }
 
 func openDeprecated(t *testing.T) *sql.DB {

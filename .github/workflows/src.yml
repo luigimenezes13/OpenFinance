@@ -93,21 +93,26 @@ jobs:
         working-directory: deprecated
         env:
           TZ: UTC
-          HTTP_ADDR: ":18080"
           GOOGLE_CLIENT_ID: not-used-by-devauth
-          OPENFINANCE_PROVIDER: mock
+          PLUGGY_BASE_URL: http://127.0.0.1:18090
+          PLUGGY_CLIENT_ID: id
+          PLUGGY_CLIENT_SECRET: secret
         run: |
           cat migrations/{financialtracking,identity,river}/*.sql | psql -q -v ON_ERROR_STOP=1 "$DATABASE_URL"
           go build -tags devauth -o "$RUNNER_TEMP/deprecated-api" ./cmd/api
-          nohup "$RUNNER_TEMP/deprecated-api" > "$RUNNER_TEMP/deprecated-api.log" 2>&1 &
-          curl -sSf --retry 30 --retry-delay 1 --retry-connrefused http://localhost:18080/healthz
+          HTTP_ADDR=:18080 OPENFINANCE_PROVIDER=mock nohup "$RUNNER_TEMP/deprecated-api" > "$RUNNER_TEMP/mock.log" 2>&1 &
+          HTTP_ADDR=:18081 OPENFINANCE_PROVIDER=pluggy nohup "$RUNNER_TEMP/deprecated-api" > "$RUNNER_TEMP/pluggy.log" 2>&1 &
+          for port in 18080 18081; do
+            curl -sSf --retry 30 --retry-delay 1 --retry-connrefused "http://localhost:$port/healthz"
+          done
 
       - name: compare with the recordings
         env:
           CONTRACT_URL: http://localhost:18080
+          CONTRACT_PLUGGY_URL: http://localhost:18081
           CONTRACT_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: go test -tags devauth -count=1 -v -run TestContract ./internal/api
 
       - name: log of deprecated
         if: failure()
-        run: cat "$RUNNER_TEMP/deprecated-api.log"
+        run: cat "$RUNNER_TEMP/mock.log" "$RUNNER_TEMP/pluggy.log"
