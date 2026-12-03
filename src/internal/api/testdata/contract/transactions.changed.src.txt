@@ -1,0 +1,51 @@
+# record without body
+POST /v1/transactions (Bearer ana.transactions@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}
+
+# record without account
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"amount":1,"occurred_at":"2026-08-01T10:00:00Z","description":"x"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"account_id, occurred_at e description são obrigatórios"}}
+
+# record without date
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","amount":1,"description":"x"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"account_id, occurred_at e description são obrigatórios"}}
+
+# record with the zero date
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","amount":-1050,"occurred_at":"0001-01-01T00:00:00Z","description":"Mercado"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"account_id, occurred_at e description são obrigatórios"}}
+
+# record with a bad date
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","amount":-1050,"occurred_at":"2026-08-01","description":"Mercado"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}
+
+# record without description
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","amount":-1050,"occurred_at":"2026-08-01T10:00:00Z","description":""}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"account_id, occurred_at e description são obrigatórios"}}
+
+# record with a fraction of a cent
+POST /v1/transactions (Bearer ana.transactions@example.com)
+{"account_id":"{checking}","amount":1.5,"occurred_at":"2026-08-01T10:00:00Z","description":"Mercado"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}
+
+# categorize without category
+PUT /v1/transactions/{market}/category (Bearer ana.transactions@example.com)
+{"assigned_by":"user"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"category_id é obrigatório"}}
+
+# categorize without body
+PUT /v1/transactions/{market}/category (Bearer ana.transactions@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}

@@ -42,6 +42,11 @@ func (s *Server) Handler(origins []string) http.Handler {
 	mux.HandleFunc("POST /v1/categories/{id}/rules", s.auth(s.addRule))
 	mux.HandleFunc("DELETE /v1/categories/{id}/rules/{rule}", s.auth(s.removeRule))
 
+	mux.HandleFunc("POST /v1/transactions", s.auth(s.recordTransaction))
+	mux.HandleFunc("GET /v1/transactions", s.auth(s.listTransactions))
+	mux.HandleFunc("GET /v1/transactions/{id}", s.auth(s.transaction))
+	mux.HandleFunc("PUT /v1/transactions/{id}/category", s.auth(s.categorize))
+
 	return s.recoverPanic(allowOrigins(origins, mux))
 }
 
