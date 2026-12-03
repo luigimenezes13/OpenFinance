@@ -1,0 +1,37 @@
+# create without body
+POST /v1/categories (Bearer ana.categories@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"EOF"}}
+
+# create without name
+POST /v1/categories (Bearer ana.categories@example.com)
+{"parent_id":"1"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"Key: 'createCategoryRequest.Name' Error:Field validation for 'Name' failed on the 'required' tag"}}
+
+# rename without name
+PATCH /v1/categories/{food} (Bearer ana.categories@example.com)
+{"name":""}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"Key: 'renameCategoryRequest.Name' Error:Field validation for 'Name' failed on the 'required' tag"}}
+
+# move without body
+PUT /v1/categories/{rent}/parent (Bearer ana.categories@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"EOF"}}
+
+# list after moving to the root
+GET /v1/categories (Bearer ana.categories@example.com)
+200 application/json; charset=utf-8
+{"categories":[{"id":"<uuid 4>","name":"Aluguel e condomínio","parent_id":"<uuid 6>","rules":[]},{"id":"<uuid 1>","name":"Casa","parent_id":"<uuid 4>","rules":[]},{"id":"<uuid 3>","name":"Comida","parent_id":"<uuid 1>","rules":[]},{"id":"<uuid 5>","name":"Viagem","parent_id":"<uuid 6>","rules":[]}]}
+
+# add rule without keyword
+POST /v1/categories/{food}/rules (Bearer ana.categories@example.com)
+{}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"Key: 'addCategoryRuleRequest.Keyword' Error:Field validation for 'Keyword' failed on the 'required' tag"}}
+
+# add rule without body
+POST /v1/categories/{food}/rules (Bearer ana.categories@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"EOF"}}

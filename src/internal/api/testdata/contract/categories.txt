@@ -1,0 +1,327 @@
+# list without categories
+GET /v1/categories (Bearer ana.categories@example.com)
+200 application/json; charset=utf-8
+{"categories":[]}
+
+# create
+POST /v1/categories (Bearer ana.categories@example.com)
+{"name":" Casa "}
+201 application/json; charset=utf-8
+{"id":"<uuid 1>","user_id":"<uuid 2>","name":"Casa","parent_id":null}
+
+# create with null parent
+POST /v1/categories (Bearer ana.categories@example.com)
+{"name":"Alimentação","parent_id":null}
+201 application/json; charset=utf-8
+{"id":"<uuid 3>","user_id":"<uuid 2>","name":"Alimentação","parent_id":null}
+
+# create inside another
+POST /v1/categories (Bearer ana.categories@example.com)
+{"name":"Aluguel","parent_id":"{home}"}
+201 application/json; charset=utf-8
+{"id":"<uuid 4>","user_id":"<uuid 2>","name":"Aluguel","parent_id":"<uuid 1>"}
+
+# create with an unknown parent
+POST /v1/categories (Bearer ana.categories@example.com)
+{"name":"Viagem","parent_id":"11111111-1111-4111-8111-111111111111"}
+201 application/json; charset=utf-8
+{"id":"<uuid 5>","user_id":"<uuid 2>","name":"Viagem","parent_id":"<uuid 6>"}
+
+# create for another user inside a category of the first
+POST /v1/categories (Bearer bia.categories@example.com)
+{"name":"Bia","parent_id":"{home}"}
+201 application/json; charset=utf-8
+{"id":"<uuid 7>","user_id":"<uuid 8>","name":"Bia","parent_id":"<uuid 1>"}
+
+# create with a blank name
+POST /v1/categories (Bearer ana.categories@example.com)
+{"name":" "}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_name","message":"category: invalid name"}}
+
+# create with a bad parent
+POST /v1/categories (Bearer ana.categories@example.com)
+{"name":"x","parent_id":"1"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"parent_id não é um uuid válido"}}
+
+# create with an empty parent
+POST /v1/categories (Bearer ana.categories@example.com)
+{"name":"x","parent_id":""}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"parent_id não é um uuid válido"}}
+
+# create with a zero parent
+POST /v1/categories (Bearer ana.categories@example.com)
+{"name":" ","parent_id":"00000000-0000-0000-0000-000000000000"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_id","message":"category: invalid id"}}
+
+# rename
+PATCH /v1/categories/{food} (Bearer ana.categories@example.com)
+{"name":" Comida "}
+200 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Comida","parent_id":null,"rules":[]}
+
+# rename a category with a parent
+PATCH /v1/categories/{rent} (Bearer ana.categories@example.com)
+{"name":"Aluguel e condomínio"}
+200 application/json; charset=utf-8
+{"id":"<uuid 4>","name":"Aluguel e condomínio","parent_id":"<uuid 1>","rules":[]}
+
+# rename to a blank name
+PATCH /v1/categories/{food} (Bearer ana.categories@example.com)
+{"name":" "}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_name","message":"category: invalid name"}}
+
+# rename a category of another user
+PATCH /v1/categories/{food} (Bearer bia.categories@example.com)
+{"name":" "}
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# rename an unknown category
+PATCH /v1/categories/11111111-1111-4111-8111-111111111111 (Bearer ana.categories@example.com)
+{"name":" "}
+404 application/json; charset=utf-8
+{"error":{"code":"category_not_found","message":"category: not found"}}
+
+# rename the zero id
+PATCH /v1/categories/00000000-0000-0000-0000-000000000000 (Bearer ana.categories@example.com)
+{"name":" "}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_id","message":"category: invalid id"}}
+
+# rename with a bad id
+PATCH /v1/categories/1 (Bearer ana.categories@example.com)
+{
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"id da categoria não é um uuid válido"}}
+
+# move
+PUT /v1/categories/{food}/parent (Bearer ana.categories@example.com)
+{"parent_id":"{home}"}
+200 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Comida","parent_id":"<uuid 1>","rules":[]}
+
+# move into itself
+PUT /v1/categories/{food}/parent (Bearer ana.categories@example.com)
+{"parent_id":"{food}"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_parent","message":"category: invalid parent"}}
+
+# move into a child
+PUT /v1/categories/{home}/parent (Bearer ana.categories@example.com)
+{"parent_id":"{rent}"}
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Casa","parent_id":"<uuid 4>","rules":[]}
+
+# move to an unknown parent
+PUT /v1/categories/{rent}/parent (Bearer ana.categories@example.com)
+{"parent_id":"11111111-1111-4111-8111-111111111111"}
+200 application/json; charset=utf-8
+{"id":"<uuid 4>","name":"Aluguel e condomínio","parent_id":"<uuid 6>","rules":[]}
+
+# move to a zero parent
+PUT /v1/categories/{rent}/parent (Bearer ana.categories@example.com)
+{"parent_id":"00000000-0000-0000-0000-000000000000"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_id","message":"category: invalid id"}}
+
+# move to a bad parent
+PUT /v1/categories/{rent}/parent (Bearer ana.categories@example.com)
+{"parent_id":"1"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"parent_id não é um uuid válido"}}
+
+# move a category of another user
+PUT /v1/categories/{rent}/parent (Bearer bia.categories@example.com)
+{"parent_id":"{rent}"}
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# move a category of another user to a zero parent
+PUT /v1/categories/{rent}/parent (Bearer bia.categories@example.com)
+{"parent_id":"00000000-0000-0000-0000-000000000000"}
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# move an unknown category
+PUT /v1/categories/11111111-1111-4111-8111-111111111111/parent (Bearer ana.categories@example.com)
+{}
+404 application/json; charset=utf-8
+{"error":{"code":"category_not_found","message":"category: not found"}}
+
+# move the zero id
+PUT /v1/categories/00000000-0000-0000-0000-000000000000/parent (Bearer ana.categories@example.com)
+{"parent_id":"00000000-0000-0000-0000-000000000000"}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_id","message":"category: invalid id"}}
+
+# move with a bad id
+PUT /v1/categories/1/parent (Bearer ana.categories@example.com)
+{}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"id da categoria não é um uuid válido"}}
+
+# list after the moves
+GET /v1/categories (Bearer ana.categories@example.com)
+200 application/json; charset=utf-8
+{"categories":[{"id":"<uuid 4>","name":"Aluguel e condomínio","parent_id":"<uuid 6>","rules":[]},{"id":"<uuid 1>","name":"Casa","parent_id":"<uuid 4>","rules":[]},{"id":"<uuid 3>","name":"Comida","parent_id":"<uuid 1>","rules":[]},{"id":"<uuid 5>","name":"Viagem","parent_id":"<uuid 6>","rules":[]}]}
+
+# move to the root
+PUT /v1/categories/{food}/parent (Bearer ana.categories@example.com)
+{"parent_id":null}
+200 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Comida","parent_id":null,"rules":[]}
+
+# move to the root without the field
+PUT /v1/categories/{home}/parent (Bearer ana.categories@example.com)
+{}
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Casa","parent_id":null,"rules":[]}
+
+# move back
+PUT /v1/categories/{food}/parent (Bearer ana.categories@example.com)
+{"parent_id":"{home}"}
+200 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Comida","parent_id":"<uuid 1>","rules":[]}
+
+# move back the other
+PUT /v1/categories/{home}/parent (Bearer ana.categories@example.com)
+{"parent_id":"{rent}"}
+200 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Casa","parent_id":"<uuid 4>","rules":[]}
+
+# add rule
+POST /v1/categories/{food}/rules (Bearer ana.categories@example.com)
+{"keyword":" Uber Eats "}
+201 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Comida","parent_id":"<uuid 1>","rules":[{"id":"<uuid 9>","keyword":"Uber Eats"}]}
+
+# add rule that sorts first
+POST /v1/categories/{food}/rules (Bearer ana.categories@example.com)
+{"keyword":"IFOOD"}
+201 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Comida","parent_id":"<uuid 1>","rules":[{"id":"<uuid 9>","keyword":"Uber Eats"},{"id":"<uuid 10>","keyword":"IFOOD"}]}
+
+# add rule in another case
+POST /v1/categories/{food}/rules (Bearer ana.categories@example.com)
+{"keyword":"ifood"}
+201 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Comida","parent_id":"<uuid 1>","rules":[{"id":"<uuid 10>","keyword":"IFOOD"},{"id":"<uuid 9>","keyword":"Uber Eats"},{"id":"<uuid 11>","keyword":"ifood"}]}
+
+# add the same rule
+POST /v1/categories/{food}/rules (Bearer ana.categories@example.com)
+{"keyword":"IFOOD "}
+409 application/json; charset=utf-8
+{"error":{"code":"duplicate_category_rule","message":"category: duplicate rule"}}
+
+# add the same rule to another category
+POST /v1/categories/{home}/rules (Bearer ana.categories@example.com)
+{"keyword":"IFOOD"}
+201 application/json; charset=utf-8
+{"id":"<uuid 1>","name":"Casa","parent_id":"<uuid 4>","rules":[{"id":"<uuid 12>","keyword":"IFOOD"}]}
+
+# add a blank rule
+POST /v1/categories/{food}/rules (Bearer ana.categories@example.com)
+{"keyword":" "}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_keyword","message":"category: invalid keyword"}}
+
+# add rule to a category of another user
+POST /v1/categories/{food}/rules (Bearer bia.categories@example.com)
+{"keyword":" "}
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# add rule to an unknown category
+POST /v1/categories/11111111-1111-4111-8111-111111111111/rules (Bearer ana.categories@example.com)
+{"keyword":" "}
+404 application/json; charset=utf-8
+{"error":{"code":"category_not_found","message":"category: not found"}}
+
+# add rule to the zero id
+POST /v1/categories/00000000-0000-0000-0000-000000000000/rules (Bearer ana.categories@example.com)
+{"keyword":" "}
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_id","message":"category: invalid id"}}
+
+# add rule with a bad id
+POST /v1/categories/1/rules (Bearer ana.categories@example.com)
+{}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"id da categoria não é um uuid válido"}}
+
+# list with rules
+GET /v1/categories (Bearer ana.categories@example.com)
+200 application/json; charset=utf-8
+{"categories":[{"id":"<uuid 4>","name":"Aluguel e condomínio","parent_id":"<uuid 6>","rules":[]},{"id":"<uuid 1>","name":"Casa","parent_id":"<uuid 4>","rules":[{"id":"<uuid 12>","keyword":"IFOOD"}]},{"id":"<uuid 3>","name":"Comida","parent_id":"<uuid 1>","rules":[{"id":"<uuid 10>","keyword":"IFOOD"},{"id":"<uuid 9>","keyword":"Uber Eats"},{"id":"<uuid 11>","keyword":"ifood"}]},{"id":"<uuid 5>","name":"Viagem","parent_id":"<uuid 6>","rules":[]}]}
+
+# remove rule
+DELETE /v1/categories/{food}/rules/{uber} (Bearer ana.categories@example.com)
+200 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Comida","parent_id":"<uuid 1>","rules":[{"id":"<uuid 10>","keyword":"IFOOD"},{"id":"<uuid 11>","keyword":"ifood"}]}
+
+# remove the same rule
+DELETE /v1/categories/{food}/rules/{uber} (Bearer ana.categories@example.com)
+404 application/json; charset=utf-8
+{"error":{"code":"category_rule_not_found","message":"category: rule not found"}}
+
+# remove a rule of another category
+DELETE /v1/categories/{home}/rules/{ifood} (Bearer ana.categories@example.com)
+404 application/json; charset=utf-8
+{"error":{"code":"category_rule_not_found","message":"category: rule not found"}}
+
+# remove the zero rule
+DELETE /v1/categories/{food}/rules/00000000-0000-0000-0000-000000000000 (Bearer ana.categories@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_rule_id","message":"category: invalid rule id"}}
+
+# remove a rule of another user
+DELETE /v1/categories/{food}/rules/00000000-0000-0000-0000-000000000000 (Bearer bia.categories@example.com)
+403 application/json; charset=utf-8
+{"error":{"code":"forbidden","message":"forbidden"}}
+
+# remove a rule of an unknown category
+DELETE /v1/categories/11111111-1111-4111-8111-111111111111/rules/{ifood} (Bearer ana.categories@example.com)
+404 application/json; charset=utf-8
+{"error":{"code":"category_not_found","message":"category: not found"}}
+
+# remove a rule of the zero id
+DELETE /v1/categories/00000000-0000-0000-0000-000000000000/rules/{ifood} (Bearer ana.categories@example.com)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_category_id","message":"category: invalid id"}}
+
+# remove with a bad category id
+DELETE /v1/categories/1/rules/2 (Bearer ana.categories@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"id da categoria não é um uuid válido"}}
+
+# remove with a bad rule id
+DELETE /v1/categories/{food}/rules/2 (Bearer ana.categories@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"id da regra não é um uuid válido"}}
+
+# rename keeps the rules
+PATCH /v1/categories/{food} (Bearer ana.categories@example.com)
+{"name":"Restaurantes"}
+200 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Restaurantes","parent_id":"<uuid 1>","rules":[{"id":"<uuid 10>","keyword":"IFOOD"},{"id":"<uuid 11>","keyword":"ifood"}]}
+
+# move keeps the rules
+PUT /v1/categories/{food}/parent (Bearer ana.categories@example.com)
+{"parent_id":"{home}"}
+200 application/json; charset=utf-8
+{"id":"<uuid 3>","name":"Restaurantes","parent_id":"<uuid 1>","rules":[{"id":"<uuid 10>","keyword":"IFOOD"},{"id":"<uuid 11>","keyword":"ifood"}]}
+
+# list
+GET /v1/categories (Bearer ana.categories@example.com)
+200 application/json; charset=utf-8
+{"categories":[{"id":"<uuid 4>","name":"Aluguel e condomínio","parent_id":"<uuid 6>","rules":[]},{"id":"<uuid 1>","name":"Casa","parent_id":"<uuid 4>","rules":[{"id":"<uuid 12>","keyword":"IFOOD"}]},{"id":"<uuid 3>","name":"Restaurantes","parent_id":"<uuid 1>","rules":[{"id":"<uuid 10>","keyword":"IFOOD"},{"id":"<uuid 11>","keyword":"ifood"}]},{"id":"<uuid 5>","name":"Viagem","parent_id":"<uuid 6>","rules":[]}]}
+
+# list of another user
+GET /v1/categories (Bearer bia.categories@example.com)
+200 application/json; charset=utf-8
+{"categories":[{"id":"<uuid 7>","name":"Bia","parent_id":"<uuid 1>","rules":[]}]}
