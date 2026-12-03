@@ -21,6 +21,10 @@ env:
   POSTGRES_PASSWORD: financial
   POSTGRES_DB: financial_manager_test
 
+defaults:
+  run:
+    working-directory: deprecated
+
 jobs:
   check:
     name: fmt, vet e testes unitários
@@ -32,7 +36,8 @@ jobs:
         with:
           # Lê a versão do go.mod: uma fonte de verdade só, então bump de Go
           # não exige editar o workflow.
-          go-version-file: go.mod
+          go-version-file: deprecated/go.mod
+          cache-dependency-path: deprecated/go.sum
           cache: true
 
       - name: gofmt
@@ -71,7 +76,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: deprecated/go.mod
+          cache-dependency-path: deprecated/go.sum
           cache: true
 
       - name: regenerar os clients do Ent
@@ -112,7 +118,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: deprecated/go.mod
+          cache-dependency-path: deprecated/go.sum
           cache: true
 
       - name: testes de integração
