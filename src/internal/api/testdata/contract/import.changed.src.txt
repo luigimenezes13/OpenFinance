@@ -1,0 +1,16 @@
+# import without body
+POST /v1/transactions/import (Bearer ana.import@example.com)
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}
+
+# import without account
+POST /v1/transactions/import (Bearer ana.import@example.com)
+{}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"account_id é obrigatório"}}
+
+# import with a bad date
+POST /v1/transactions/import (Bearer ana.import@example.com)
+{"account_id":"{checking}","since":"yesterday"}
+400 application/json; charset=utf-8
+{"error":{"code":"bad_request","message":"o corpo precisa ser um JSON com os campos no tipo certo"}}

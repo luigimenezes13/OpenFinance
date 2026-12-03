@@ -140,6 +140,40 @@ func (s *Server) categorize(w http.ResponseWriter, r *http.Request, userID uuid.
 	}{t.ID, t.CategoryID, t.AssignedBy, t.AssignedAt})
 }
 
+func (s *Server) importTransactions(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	var in struct {
+		AccountID string    `json:"account_id"`
+		Since     time.Time `json:"since"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.AccountID == "" {
+		return badRequest("account_id é obrigatório")
+	}
+	accountID, err := parseID(in.AccountID, "account_id")
+	if err != nil {
+		return err
+	}
+	res, err := s.ledger.Import(r.Context(), s.provider, userID, accountID, in.Since)
+	if err != nil {
+		return err
+	}
+	ids := make([]uuid.UUID, len(res.Transactions))
+	for i, t := range res.Transactions {
+		ids[i] = t.ID
+	}
+	return writeJSON(w, http.StatusCreated, struct {
+		AccountID      uuid.UUID       `json:"account_id"`
+		Provider       string          `json:"provider"`
+		TransactionIDs []uuid.UUID     `json:"transaction_ids"`
+		ImportedCount  int             `json:"imported_count"`
+		Balance        int64           `json:"balance"`
+		Currency       ledger.Currency `json:"currency"`
+		BalanceApplied bool            `json:"balance_applied"`
+	}{accountID, s.provider.Name(), ids, len(ids), res.Balance.Amount, res.Balance.Currency, res.BalanceApplied})
+}
+
 // parseList reads the filter and the page of a list. A blank value is the same
 // as no value.
 func parseList(q url.Values) (ledger.Filter, ledger.Page, error) {
