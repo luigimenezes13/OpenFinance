@@ -1,0 +1,54 @@
+# no credential
+GET /v1/me
+401 application/json; charset=utf-8
+{"error":{"code":"invalid_token","message":"credencial ausente ou mal formada"}}
+
+# scheme only
+GET /v1/me (Bearer)
+401 application/json; charset=utf-8
+{"error":{"code":"invalid_token","message":"credencial ausente ou mal formada"}}
+
+# another scheme
+GET /v1/me (Basic ana@example.com)
+401 application/json; charset=utf-8
+{"error":{"code":"invalid_token","message":"credencial ausente ou mal formada"}}
+
+# token is not an e-mail
+GET /v1/me (Bearer ana)
+401 application/json; charset=utf-8
+{"error":{"code":"invalid_token","message":"devauth: use um e-mail como token: identity: invalid token"}}
+
+# invalid e-mail
+GET /v1/me (Bearer ana@example)
+422 application/json; charset=utf-8
+{"error":{"code":"invalid_email","message":"identity: invalid email"}}
+
+# first access
+GET /v1/me (Bearer ana.user@example.com)
+200 application/json; charset=utf-8
+{"user_id":"<uuid 1>","email":"ana.user@example.com","name":"ana.user","avatar_url":"https://example.com/avatars/ana.user.png","registered_at":"<0 days ago, Z>"}
+
+# second access
+GET /v1/me (Bearer ana.user@example.com)
+200 application/json; charset=utf-8
+{"user_id":"<uuid 1>","email":"ana.user@example.com","name":"ana.user","avatar_url":"https://example.com/avatars/ana.user.png","registered_at":"<0 days ago, Z>"}
+
+# scheme in lower case and spaces
+GET /v1/me (bearer   ana.user@example.com )
+200 application/json; charset=utf-8
+{"user_id":"<uuid 1>","email":"ana.user@example.com","name":"ana.user","avatar_url":"https://example.com/avatars/ana.user.png","registered_at":"<0 days ago, Z>"}
+
+# another user
+GET /v1/me (Bearer bia.user@example.com)
+200 application/json; charset=utf-8
+{"user_id":"<uuid 2>","email":"bia.user@example.com","name":"bia.user","avatar_url":"https://example.com/avatars/bia.user.png","registered_at":"<0 days ago, Z>"}
+
+# e-mail in capitals is another subject
+GET /v1/me (Bearer Ana.User@example.com)
+200 application/json; charset=utf-8
+{"user_id":"<uuid 3>","email":"ana.user@example.com","name":"Ana.User","avatar_url":"https://example.com/avatars/Ana.User.png","registered_at":"<0 days ago, Z>"}
+
+# avatar that is not a web address
+GET /v1/me (Bearer ana%zz@example.com)
+200 application/json; charset=utf-8
+{"user_id":"<uuid 4>","email":"ana%zz@example.com","name":"ana%zz","avatar_url":null,"registered_at":"<0 days ago, Z>"}

@@ -24,7 +24,7 @@ func TestHealth(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ping := func(context.Context) error { return tt.ping }
-			s := NewServer(ping, slog.New(slog.DiscardHandler))
+			s := NewServer(nil, ping, slog.New(slog.DiscardHandler))
 
 			w := httptest.NewRecorder()
 			s.Handler(nil).ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
@@ -40,7 +40,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestRecoverPanic(t *testing.T) {
-	s := NewServer(nil, slog.New(slog.DiscardHandler))
+	s := NewServer(nil, nil, slog.New(slog.DiscardHandler))
 	h := s.recoverPanic(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }))
 
 	w := httptest.NewRecorder()

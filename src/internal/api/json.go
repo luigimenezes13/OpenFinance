@@ -18,3 +18,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) error {
 	w.Write(body)
 	return nil
 }
+
+// orNull returns nil for a zero value, which the API shows as null.
+func orNull[T comparable](v T) *T {
+	var zero T
+	if v == zero {
+		return nil
+	}
+	return &v
+}

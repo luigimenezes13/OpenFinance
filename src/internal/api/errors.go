@@ -1,0 +1,53 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/luigimenezes13/OpenFinance/src/internal/user"
+)
+
+// badRequest is the message of a 400, for a request that cannot be read.
+type badRequest string
+
+func (e badRequest) Error() string { return string(e) }
+
+// errorCodes gives the answer of each expected error. Any other is a 500.
+var errorCodes = []struct {
+	err    error
+	status int
+	code   string
+}{
+	{user.ErrInvalidToken, http.StatusUnauthorized, "invalid_token"},
+	{user.ErrTokenExpired, http.StatusUnauthorized, "token_expired"},
+	{user.ErrEmailNotVerified, http.StatusForbidden, "email_not_verified"},
+	{user.ErrEmail, http.StatusUnprocessableEntity, "invalid_email"},
+	{user.ErrExternalIdentity, http.StatusUnprocessableEntity, "invalid_external_identity"},
+}
+
+// fail answers the request with err. An unexpected error goes to the log, and
+// the client never sees its text.
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if bad, ok := errors.AsType[badRequest](err); ok {
+		writeError(w, http.StatusBadRequest, "bad_request", string(bad))
+		return
+	}
+	for _, e := range errorCodes {
+		if errors.Is(err, e.err) {
+			writeError(w, e.status, e.code, err.Error())
+			return
+		}
+	}
+	s.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+	writeError(w, http.StatusInternalServerError, "internal_error", "erro interno")
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	type detail struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	writeJSON(w, status, struct {
+		Error detail `json:"error"`
+	}{detail{code, message}})
+}

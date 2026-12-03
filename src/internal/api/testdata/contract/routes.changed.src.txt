@@ -1,0 +1,25 @@
+# unknown route
+GET /v1/unknown
+404 text/plain; charset=utf-8
+404 page not found\n
+
+# method that the route lacks
+DELETE /v1/me (Bearer ana.routes@example.com)
+405 text/plain; charset=utf-8
+Allow: GET, HEAD
+Method Not Allowed\n
+
+# HEAD of a read route
+HEAD /v1/me (Bearer ana.routes@example.com)
+200 application/json; charset=utf-8
+(no body)
+
+# HEAD without credential
+HEAD /v1/me
+401 application/json; charset=utf-8
+(no body)
+
+# slash at the end
+GET /v1/me/ (Bearer ana.routes@example.com)
+404 text/plain; charset=utf-8
+404 page not found\n

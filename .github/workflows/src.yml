@@ -62,3 +62,52 @@ jobs:
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  contract:
+    name: deprecated gives the recorded answers
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: financial
+          POSTGRES_PASSWORD: financial
+          POSTGRES_DB: contract
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U financial"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://financial:financial@localhost:5432/contract?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache-dependency-path: "*/go.sum"
+
+      - name: start deprecated
+        working-directory: deprecated
+        env:
+          TZ: UTC
+          HTTP_ADDR: ":18080"
+          GOOGLE_CLIENT_ID: not-used-by-devauth
+          OPENFINANCE_PROVIDER: mock
+        run: |
+          cat migrations/{financialtracking,identity,river}/*.sql | psql -q -v ON_ERROR_STOP=1 "$DATABASE_URL"
+          go build -tags devauth -o "$RUNNER_TEMP/deprecated-api" ./cmd/api
+          nohup "$RUNNER_TEMP/deprecated-api" > "$RUNNER_TEMP/deprecated-api.log" 2>&1 &
+          curl -sSf --retry 30 --retry-delay 1 --retry-connrefused http://localhost:18080/healthz
+
+      - name: compare with the recordings
+        env:
+          CONTRACT_URL: http://localhost:18080
+          CONTRACT_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: go test -tags devauth -count=1 -v -run TestContract ./internal/api
+
+      - name: log of deprecated
+        if: failure()
+        run: cat "$RUNNER_TEMP/deprecated-api.log"
