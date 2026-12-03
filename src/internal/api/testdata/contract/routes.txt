@@ -1,0 +1,4 @@
+# health
+GET /healthz
+200 application/json; charset=utf-8
+{"database":"reachable","status":"healthy"}

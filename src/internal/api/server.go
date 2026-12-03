@@ -6,23 +6,27 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
 
 // Server answers the API requests. Each route is a method of it.
 type Server struct {
-	ping func(context.Context) error
-	log  *slog.Logger
+	users *user.Store
+	ping  func(context.Context) error
+	log   *slog.Logger
 }
 
 // NewServer returns a Server that uses ping to tell if the database is up.
-func NewServer(ping func(context.Context) error, log *slog.Logger) *Server {
-	return &Server{ping: ping, log: log}
+func NewServer(users *user.Store, ping func(context.Context) error, log *slog.Logger) *Server {
+	return &Server{users: users, ping: ping, log: log}
 }
 
 // Handler returns the routes of s. Browsers may call them from origins.
 func (s *Server) Handler(origins []string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("GET /v1/me", s.auth(s.me))
 
 	return s.recoverPanic(allowOrigins(origins, mux))
 }

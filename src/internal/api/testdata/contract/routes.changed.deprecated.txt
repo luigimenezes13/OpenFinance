@@ -1,0 +1,25 @@
+# unknown route
+GET /v1/unknown
+404 text/plain
+404 page not found
+
+# method that the route lacks
+DELETE /v1/me (Bearer ana.routes@example.com)
+404 text/plain
+404 page not found
+
+# HEAD of a read route
+HEAD /v1/me (Bearer ana.routes@example.com)
+404 text/plain
+(no body)
+
+# HEAD without credential
+HEAD /v1/me
+404 text/plain
+(no body)
+
+# slash at the end
+GET /v1/me/ (Bearer ana.routes@example.com)
+301 text/html; charset=utf-8
+Location: /v1/me
+<a href="/v1/me">Moved Permanently</a>.\n\n
