@@ -13,6 +13,7 @@ import (
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/api"
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
+	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
@@ -45,8 +46,19 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), db.PingContext, log)
+	provider, err := newProvider(c)
+	if err != nil {
+		return err
+	}
+	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), provider, db.PingContext, log)
 	return serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
+}
+
+func newProvider(c config) (ledger.Provider, error) {
+	if c.provider == "mock" {
+		return mockbank.Bank{}, nil
+	}
+	return nil, fmt.Errorf("provider %s is not ready yet", c.provider)
 }
 
 // serve runs srv until ctx is done, then waits for the requests in flight.

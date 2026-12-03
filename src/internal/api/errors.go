@@ -50,6 +50,13 @@ var errorCodes = []struct {
 	{ledger.ErrAssignedBy, http.StatusUnprocessableEntity, "invalid_category_assignment"},
 	{ledger.ErrPeriod, http.StatusUnprocessableEntity, "invalid_period"},
 	{ledger.ErrPage, http.StatusUnprocessableEntity, "invalid_page"},
+
+	{ledger.ErrNotConnected, http.StatusUnprocessableEntity, "account_not_connected"},
+	{ledger.ErrProviderMismatch, http.StatusUnprocessableEntity, "provider_mismatch"},
+	{ledger.ErrProviderUnavailable, http.StatusBadGateway, "provider_unavailable"},
+	{ledger.ErrConsentExpired, http.StatusConflict, "consent_expired"},
+	{ledger.ErrAccountCurrency, http.StatusUnprocessableEntity, "currency_mismatch"},
+	{ledger.ErrExternalRef, http.StatusUnprocessableEntity, "invalid_external_ref"},
 }
 
 // fail answers the request with err. An unexpected error goes to the log, and

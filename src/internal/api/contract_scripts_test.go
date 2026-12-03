@@ -12,6 +12,7 @@ var scripts = []struct {
 	{"accounts", accountSteps},
 	{"categories", categorySteps},
 	{"transactions", transactionSteps},
+	{"import", importSteps},
 }
 
 const (
@@ -260,4 +261,39 @@ var transactionSteps = []step{
 	{name: "zero category filter", as: "ana.transactions", request: "GET /v1/transactions?category_id=" + zeroID + "&from=2026-08-02T00:00:00Z&to=2026-08-01T00:00:00Z"},
 	{name: "period that ends before it starts", as: "ana.transactions", request: "GET /v1/transactions?from=2026-08-02T00:00:00Z&to=2026-08-01T00:00:00Z"},
 	{name: "period of one instant", as: "ana.transactions", request: "GET /v1/transactions?from=2026-08-01T10:00:00Z&to=2026-08-01T10:00:00Z"},
+}
+
+var importSteps = []step{
+	{name: "account", as: "ana.import", request: "POST /v1/accounts", body: `{"name":"Conta","kind":"checking","currency":"BRL"}`, save: map[string]string{"checking": "id"}},
+	{name: "account in USD", as: "ana.import", request: "POST /v1/accounts", body: `{"name":"Dollar","kind":"savings","currency":"USD"}`, save: map[string]string{"savings": "id"}},
+	{name: "import into an account that is not connected", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"{checking}"}`},
+
+	{name: "connect to another provider", exec: `UPDATE accounts SET source_provider = 'other', source_provider_account_id = 'acc-1', balance_as_of = '2000-01-01' WHERE id = '{checking}'`},
+	{name: "import from another provider", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"{checking}"}`},
+	{name: "connect", exec: `UPDATE accounts SET source_provider = 'mock', source_provider_account_id = 'acc-1', balance_as_of = '2000-01-01' WHERE id = '{checking}'`},
+	{name: "connect the account in USD", exec: `UPDATE accounts SET source_provider = 'mock', source_provider_account_id = 'acc-2', balance_as_of = '2000-01-01' WHERE id = '{savings}'`},
+	{name: "connected account", as: "ana.import", request: "GET /v1/accounts/{checking}"},
+
+	{name: "import without body", as: "ana.import", request: "POST /v1/transactions/import", changed: true},
+	{name: "import without account", as: "ana.import", request: "POST /v1/transactions/import", body: `{}`, changed: true},
+	{name: "import with a bad date", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"{checking}","since":"yesterday"}`, changed: true},
+	{name: "import into a bad account", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"1"}`},
+	{name: "import into the zero account", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"` + zeroID + `"}`},
+	{name: "import into an unknown account", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"` + unknownID + `"}`},
+	{name: "import into an account of another user", as: "bia.import", request: "POST /v1/transactions/import", body: `{"account_id":"{checking}"}`},
+	{name: "import in another currency", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"{savings}"}`},
+	{name: "import since the future", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"{checking}","since":"2999-01-01T00:00:00Z"}`},
+	{name: "nothing was recorded", as: "ana.import", request: "GET /v1/transactions"},
+
+	{name: "import", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"{checking}"}`},
+	{name: "imported transactions", as: "ana.import", request: "GET /v1/transactions"},
+	{name: "imported balance", as: "ana.import", request: "GET /v1/accounts/{checking}"},
+	{name: "record by hand", as: "ana.import", request: "POST /v1/transactions", body: `{"account_id":"{checking}","amount":-100,"occurred_at":"2026-08-01T10:00:00Z","description":"Mercado"}`},
+	{name: "recording does not change the imported balance", as: "ana.import", request: "GET /v1/accounts/{checking}"},
+
+	{name: "pretend that the balance is newer", exec: `UPDATE accounts SET balance_amount = 77, balance_as_of = '2999-01-01' WHERE id = '{checking}'`},
+	{name: "import again with an older balance", as: "ana.import", request: "POST /v1/transactions/import", body: `{"account_id":"{checking}","since":null}`},
+	{name: "the newer balance stays", as: "ana.import", request: "GET /v1/accounts/{checking}"},
+	{name: "importing again duplicates", as: "ana.import", request: "GET /v1/transactions?limit=4"},
+	{name: "balance of an account that the refused import did not touch", as: "ana.import", request: "GET /v1/accounts/{savings}"},
 }

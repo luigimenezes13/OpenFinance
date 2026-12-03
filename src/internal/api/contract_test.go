@@ -23,6 +23,7 @@ import (
 	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
+	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres/postgrestest"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
@@ -86,7 +87,7 @@ func newTestServer(t *testing.T, db *sql.DB) *Server {
 	if err != nil {
 		t.Fatalf("user.NewVerifier() error = %v", err)
 	}
-	return NewServer(ledger.NewStore(db), user.NewStore(db, verify), db.PingContext, log)
+	return NewServer(ledger.NewStore(db), user.NewStore(db, verify), mockbank.Bank{}, db.PingContext, log)
 }
 
 func openDeprecated(t *testing.T) *sql.DB {
@@ -226,7 +227,7 @@ func (p *player) normalize(body string) string {
 	body = timePattern.ReplaceAllStringFunc(body, func(s string) string {
 		at, err := time.Parse(time.RFC3339, s)
 		days := time.Since(at).Round(24*time.Hour) / (24 * time.Hour)
-		if err != nil || days > 10 {
+		if err != nil || days < 0 || days > 10 {
 			return s
 		}
 		zone := s[strings.LastIndexAny(s, "Z+-"):]
