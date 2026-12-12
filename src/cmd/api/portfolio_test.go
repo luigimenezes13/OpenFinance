@@ -47,4 +47,10 @@ func TestNewPortfolio(t *testing.T) {
 			t.Error("newPortfolio() = nil, want a portfolio")
 		}
 	})
+	t.Run("should assess and list the performance fee", func(t *testing.T) {
+		got := newPortfolio(providersOf["mock"](config{}, nil), nil, slog.New(slog.DiscardHandler))
+		if got.FeeAssessor == nil || got.FeeLister == nil {
+			t.Errorf("newPortfolio() = %+v, want the use cases of the performance fee", got)
+		}
+	})
 }

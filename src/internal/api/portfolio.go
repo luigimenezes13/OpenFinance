@@ -6,9 +6,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessperformancefee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listfeeassessments"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureperformance"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/view"
@@ -23,6 +25,8 @@ type Portfolio struct {
 	Synchronizer *synchronizeconnection.Synchronizer
 	Consolidator *consolidateportfolio.Consolidator
 	Measurer     *measureperformance.Measurer
+	FeeAssessor  *assessperformancefee.Assessor
+	FeeLister    *listfeeassessments.Lister
 }
 
 type investorHandler func(w http.ResponseWriter, r *http.Request, investor shared.InvestorID) error
@@ -34,6 +38,8 @@ func (s *Server) portfolioRoutes(mux *http.ServeMux) {
 		"POST /v1/portfolio/connections/{id}/synchronizations": s.synchronizeConnection,
 		"GET /v1/portfolio/holdings":                           s.consolidatedPortfolio,
 		"GET /v1/portfolio/performance":                        s.portfolioPerformance,
+		"POST /v1/portfolio/fee-assessments":                   s.assessPerformanceFee,
+		"GET /v1/portfolio/fee-assessments":                    s.listFeeAssessments,
 	}
 	for pattern, h := range routes {
 		mux.HandleFunc(pattern, s.auth(s.asInvestor(h)))

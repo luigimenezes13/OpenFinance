@@ -20,12 +20,15 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessperformancefee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listfeeassessments"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureperformance"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres/postgrestest"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
@@ -48,8 +51,22 @@ func newPortfolio(db *sql.DB, cdi benchmark.Benchmark) *Portfolio {
 		}),
 		Consolidator: consolidateportfolio.New(connections, holdings),
 		Measurer:     measureperformance.New(persistence.NewHistory(db), cdi, time.Now),
+		FeeAssessor: assessperformancefee.New(assessperformancefee.Dependencies{
+			History:     persistence.NewHistory(db),
+			Benchmark:   cdi,
+			Assessments: persistence.NewFeeAssessments(db),
+			Schedule:    fee.DefaultSchedule(),
+			Policy:      fee.ChargingDisabled{},
+			Dispatcher:  dispatcher,
+			Now:         feeClock,
+			NewID:       uuid.New,
+		}),
+		FeeLister: listfeeassessments.New(persistence.NewFeeAssessments(db), fee.ChargingDisabled{}),
 	}
 }
+
+// feeClock is december 11 2026, so the semesters closed are always the same.
+func feeClock() time.Time { return time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC) }
 
 type portfolioClient struct {
 	t   *testing.T

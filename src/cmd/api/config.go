@@ -56,7 +56,30 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.provider == "pluggy" && (c.pluggyClientID == "" || c.pluggyClientSecret == "") {
 		return config{}, errors.New("OPENFINANCE_PROVIDER=pluggy requires PLUGGY_CLIENT_ID and PLUGGY_CLIENT_SECRET")
 	}
+	if err := requireChargingOff(getenv("PERFORMANCE_FEE_CHARGING")); err != nil {
+		return config{}, err
+	}
 	return c, nil
+}
+
+// performanceFeeCharging is what each value of PERFORMANCE_FEE_CHARGING
+// means. The fee is only calculated: on is refused, because charging it is
+// not a switch but a change of code that waits on a decision and a legal
+// opinion.
+var performanceFeeCharging = map[string]error{
+	"":    nil,
+	"off": nil,
+	"on": errors.New("PERFORMANCE_FEE_CHARGING=on is refused: charging the performance fee is not implemented, " +
+		"and turning it on is a product decision that depends on a legal opinion (Res. CVM 19, art. 16), " +
+		"so it cannot be enabled by an environment variable; leave it unset or off"),
+}
+
+func requireChargingOff(value string) error {
+	refusal, known := performanceFeeCharging[value]
+	if !known {
+		return fmt.Errorf("PERFORMANCE_FEE_CHARGING must be off or unset, got %q", value)
+	}
+	return refusal
 }
 
 func splitList(s string) []string {
