@@ -1,5 +1,5 @@
-// Package pluggy reads bank accounts from Pluggy. Its decimals, types and
-// statuses do not leave this package.
+// Package pluggy reads bank accounts and investments from Pluggy. Its decimals,
+// types and statuses do not leave this package.
 package pluggy
 
 import (
