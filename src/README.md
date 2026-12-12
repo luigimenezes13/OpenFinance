@@ -56,6 +56,10 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o retorno ponderado pelo tempo (`performance`), o índice de referência e o port dele (`benchmark`), a apuração da taxa sobre o ganho (`fee`), o perfil de investidor (`profile`), o desvio da alocação por classe de ativo (`allocation`), o port `institution.Provider` e os valores comuns (`Money`, `Rate`, `TypedID`). Não importa nada de fora dele |
 | `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar, consolidar, medir o desempenho (`measureperformance`), apurar a taxa (`assessperformancefee`), listar as apurações (`listfeeassessments`), responder e ler o perfil (`assessinvestorprofile`, `readinvestorprofile`) e medir o desvio da alocação (`measureallocationdrift`). Só orquestra |
 | `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`, que também guarda as taxas do índice), o CDI do Banco Central (`centralbank`), um mapper com payload versionado por evento (`eventmapper`) e a versão em memória dos testes (`memory`) |
+| `internal/agents/domain` | Os agentes: a `Suggestion` (aggregate, com um tipo por situação), o registro de cada agente e o `Roster` (`agent`), o port de leitura do desempenho (`performance`), o id do usuário (`user`) e o port `events.UnitOfWork`. Não importa a carteira |
+| `internal/agents/application` | Um pacote por caso de uso: sugerir (`suggestaction`), aceitar (`acceptsuggestion`), recusar (`declinesuggestion`), vencer (`expiresuggestions`) e listar (`listsuggestions`). Só orquestra |
+| `internal/agents/reasoning/rules` | Os agentes que raciocinam por regra fixa e o `Catalog` com todos eles |
+| `internal/agents/adapter` | Postgres (`persistence`), memória dos testes (`memory`), o assinante do outbox (`subscriber`), o mapper de cada evento (`eventmapper`) e a camada que lê o desempenho da carteira (`portfolio`), único pacote dos agentes que importa a carteira |
 | `internal/outbox` | O outbox genérico: envelope, mappers, assinantes, o escritor que grava na transação e a fila River que entrega. Não sabe nada da carteira |
 | `internal/postgres` | Pool, migrations e o banco descartável dos testes |
 
@@ -93,6 +97,9 @@ Todas as rotas `/v1` exigem `Authorization: Bearer <token>`.
 | POST, GET | `/v1/portfolio/fee-assessments` | Apurar a taxa sobre o ganho de cada semestre fechado que falta, listar as apurações. Nada é cobrado |
 | PUT, GET | `/v1/portfolio/investor-profile` | Responder o questionário de perfil (substitui o anterior), ler o perfil. Só com `ALLOCATION_SUGGESTION=on` |
 | GET | `/v1/portfolio/allocation-suggestion` | Comparar a carteira, por classe de ativo, com a alocação de referência do perfil. Só com `ALLOCATION_SUGGESTION=on` |
+| GET | `/v1/suggestions` | Sugestões dos agentes para o usuário, da mais nova para a mais antiga (`status`: `suggested`, `accepted`, `declined` ou `expired`) |
+| POST | `/v1/suggestions/{id}/acceptance` | Aceitar a sugestão. Não executa nada |
+| POST | `/v1/suggestions/{id}/refusal` | Recusar a sugestão |
 
 ## Carteira de investimentos
 
@@ -171,6 +178,66 @@ Com a chave desligada (o padrão), as três rotas existem e respondem 404 `featu
 - Carteira vazia dá fatia atual zero em todas as classes e diferença em dinheiro zero. Posição em outra moeda fica de fora e é citada em `left_out_currencies`.
 - Fala só de classes de ativo: nunca de um ativo específico, nunca de retorno futuro, e não envia ordem nenhuma. A resposta traz um `notice` dizendo que é uma comparação com a alocação de referência do perfil, e não recomendação de compra ou venda nem promessa de retorno.
 
+## Agentes e sugestões
+
+O `internal/agents` é o segundo contexto em camadas. Um agente lê um evento da carteira e, se tiver o que dizer, deixa uma **sugestão** para o usuário. A sugestão é só um aviso: nenhum agente envia ordem, movimenta dinheiro, promete retorno ou cobra nada, e aceitar uma sugestão só registra a resposta.
+
+O caminho:
+
+1. A carteira grava um evento no outbox, como `PositionRecorded`.
+2. O assinante `agents` do outbox recebe o envelope, traduz o payload numa `Fact` e pergunta a cada agente do `Roster` que reage àquele evento.
+3. O agente que propõe algo vira uma sugestão, gravada com o evento `ActionSuggested` na mesma transação.
+
+O assinante só conhece os payloads da tabela `translations` de `internal/agents/adapter/subscriber`. Uma versão que ele não conhece é erro, e o River tenta de novo.
+
+| Situação | Como chega lá |
+|---|---|
+| `suggested` | O agente sugeriu. Vale 7 dias, salvo se o registro do agente disser outro prazo |
+| `accepted`, `declined` | O destinatário respondeu dentro do prazo. Responder uma segunda vez é 409 `suggestion_already_answered` |
+| `expired` | O prazo passou sem resposta. Quem responde depois do prazo recebe 409 `suggestion_expired`, e a sugestão vence nessa hora |
+
+- Só o destinatário responde. Para os outros, a sugestão não existe: 404 `suggestion_not_found`. O destinatário é o usuário autenticado, o mesmo id que a carteira usa como investidor.
+- A listagem calcula a situação na hora. Uma sugestão vencida nunca aparece como `suggested`, mesmo antes de a tarefa periódica gravar o vencimento.
+- A tarefa `agents.expire_suggestions` roda a cada hora, pela mesma fila do outbox, e grava `SuggestionExpired` para cada sugestão vencida.
+- Dois índices únicos impedem repetição:
+  - uma sugestão por agente e evento de origem, então o mesmo envelope entregue de novo não cria outra;
+  - uma sugestão aberta por agente, destinatário e ação, então posições novas não empilham o mesmo aviso.
+
+  Nos dois casos o caso de uso não faz nada e não dá erro.
+
+### Natureza: organização ou recomendação
+
+Todo agente declara uma natureza:
+
+- `organization`: relata o que já aconteceu;
+- `investment_advice`: recomendação, que pode ser consultoria de valores mobiliários (Res. CVM 19).
+
+Uma sugestão `investment_advice` passa por duas travas:
+
+1. **O `Roster`.** Só registra agentes `investment_advice` com `ALLOCATION_SUGGESTION=on` (veja `agentNatures` em `cmd/api/agents.go`).
+2. **A `AdvicePolicy` do aggregate.** Ela recusa a sugestão com `ErrAdviceDisabled`. Só existe `AdviceDisabled`.
+
+Com a chave ligada e a política de hoje, um agente de recomendação falha a cada entrega, até o River descartar o job. Ligar recomendação de verdade pede parecer jurídico e uma política nova.
+
+### Agentes de hoje
+
+| Agente | Natureza | Reage a | Sugere |
+|---|---|---|---|
+| `benchmark-watcher` | `organization` | `PositionRecorded` | `review_performance_report` |
+
+O `benchmark-watcher` compara o retorno da carteira com o do CDI nos 30 dias que terminam no dia da posição. Ele lê os números pelo caso de uso de desempenho da carteira, o mesmo que serve `GET /v1/portfolio/performance`. As contas são exatas, sem `float`. Se a carteira rendeu menos, ele sugere rever o relatório, com um texto como "Nos últimos 30 dias a sua carteira rendeu 0,42% e o CDI rendeu 1,01%." e os pontos conferidos (janela, os dois retornos e até quando o CDI foi publicado).
+
+Ele não propõe nada, e não dá erro, quando a janela não pode ser medida inteira: não há posição, a carteira só começou a ser acompanhada depois do início da janela, ou o CDI não publicou taxa nela. O texto nunca cita um ativo.
+
+O raciocínio é uma regra fixa atrás do port `agent.Reasoning`. Um modelo de linguagem pode entrar depois atrás do mesmo port, sem mudar o domínio.
+
+### Agente novo
+
+1. Escreva o raciocínio: um tipo com `Consider(ctx, agent.Fact) (agent.Proposal, bool, error)`. Se ele precisa ler outro contexto, declare o port em `internal/agents/domain` e implemente-o em `internal/agents/adapter`.
+2. Registre o agente no `Catalog` de `internal/agents/reasoning/rules` com `agent.New(chave, natureza, raciocínio, eventos...)`. Use `ValidFor` para um prazo diferente de 7 dias.
+3. Se ele reage a um evento novo, ou a uma versão nova de payload, acrescente a entrada em `translations`, em `internal/agents/adapter/subscriber`.
+4. Se ele sugere uma ação nova, acrescente-a em `internal/agents/domain/suggestion/action.go`.
+
 ### Investimentos pela Pluggy
 
 Com `OPENFINANCE_PROVIDER=pluggy`, a carteira lê o item da Pluggy: `GET /items/{id}` dá o nome da instituição, `GET /v2/investments` as posições e `GET /v2/investments/{id}/transactions` os movimentos, sempre até a última página. As contas e os investimentos usam o mesmo cliente, e por isso a mesma chave.
@@ -220,9 +287,18 @@ O worker roda como goroutine dentro da API, só por polling (sem `LISTEN/NOTIFY`
 
 ### Pelo menos uma vez
 
-A entrega é **pelo menos uma vez**. Um assinante que falha é tentado de novo pelo River, com espera crescente, sem atrasar os outros assinantes do mesmo evento. O mesmo envelope pode chegar mais de uma vez, por exemplo quando o processo cai depois de o assinante terminar e antes de o job ser marcado. Por isso todo `outbox.Subscriber` tem de aguentar o mesmo envelope repetido: use o `Envelope.ID` para não repetir efeito. Hoje o único assinante é o log estruturado (`log.domain_event`), para o qual repetir é inofensivo.
+A entrega é **pelo menos uma vez**. Um assinante que falha é tentado de novo pelo River, com espera crescente, sem atrasar os outros assinantes do mesmo evento. O mesmo envelope pode chegar mais de uma vez, por exemplo quando o processo cai depois de o assinante terminar e antes de o job ser marcado. Por isso todo `outbox.Subscriber` tem de aguentar o mesmo envelope repetido: use o `Envelope.ID` para não repetir efeito. Os assinantes de hoje são dois:
 
-Para um assinante novo, crie um `outbox.Subscriber` com nome, os nomes dos eventos que quer e a função `Receive`, e registre-o em `outbox.NewSubscriptions`, em `cmd/api/outbox.go`. Mudar o formato de um payload é criar uma versão nova no mapper.
+- o log estruturado (`log.domain_event`), para o qual repetir é inofensivo;
+- os agentes (`agents`), que não criam a mesma sugestão duas vezes.
+
+Os eventos dos agentes passam pelo mesmo outbox, com mappers em `internal/agents/adapter/eventmapper`.
+
+Para um assinante novo, crie um `outbox.Subscriber` com nome, os nomes dos eventos que quer e a função `Receive`. Registre-o em `outbox.NewSubscriptions`, em `cmd/api/outbox.go`. Se ele precisa da própria fila para trabalhar, use `Subscriptions.Subscribe` antes de `Queue.Start`.
+
+### Tarefas periódicas
+
+`Queue.Every(nome, intervalo, tarefa)` roda uma tarefa no mesmo queue `outbox`, com o kind `periodic_task`: uma vez ao subir e depois a cada intervalo. Registre a tarefa antes de `Queue.Start`. Hoje a única é `agents.expire_suggestions`, de hora em hora. Mudar o formato de um payload é criar uma versão nova no mapper.
 
 ### Jobs descartados
 
@@ -266,6 +342,6 @@ Para gravar de novo, suba o binário antigo como o job faz, num banco descartáv
 
 ## Migrations
 
-São arquivos SQL numerados em `internal/postgres/migrations/`, dentro do binário. Cada um roda uma vez, numa transação. Para criar a próxima, acrescente o número seguinte, como `0004_<nome>.sql`. A `0001` usa `IF NOT EXISTS` só porque também roda em banco que o `deprecated/` criou. As seguintes não precisam. A `0006` cria a `outbox_events`.
+São arquivos SQL numerados em `internal/postgres/migrations/`, dentro do binário. Cada um roda uma vez, numa transação. Para criar a próxima, acrescente o número seguinte, como `0004_<nome>.sql`. A `0001` usa `IF NOT EXISTS` só porque também roda em banco que o `deprecated/` criou. As seguintes não precisam. A `0006` cria a `outbox_events`. A `0007` cria a `agent_suggestions`, com os dois índices únicos das sugestões.
 
 Depois dos arquivos, o mesmo caminho roda o migrador do River (`rivermigrate`), que cria as tabelas da fila. Se o banco já tem as tabelas que o `deprecated/` criou, mas sem a `river_migration`, ela é criada antes com as versões que o `deprecated/` aplicou, e o migrador segue a partir dali. Assim todo banco migrado, inclusive os dos testes, tem a fila.
