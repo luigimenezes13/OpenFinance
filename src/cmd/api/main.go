@@ -76,6 +76,7 @@ func run(log *slog.Logger) error {
 	suggestions, err := newAgents(agentsDependencies{
 		db:         db,
 		measurer:   measureperformance.New(persistence.NewHistory(db), selected.benchmark, time.Now),
+		drift:      newDriftMeasurer(db),
 		wiring:     wiring,
 		allocation: c.allocationSuggestion,
 		now:        time.Now,
@@ -131,6 +132,17 @@ type allocationDependencies struct {
 	connections *persistence.Connections
 	holdings    *persistence.Holdings
 	unitOfWork  events.UnitOfWork
+}
+
+// newDriftMeasurer is the measure the agents read. It is built whatever the
+// key: with the key off no agent of the roster asks it.
+func newDriftMeasurer(db *sql.DB) *measureallocationdrift.Measurer {
+	return measureallocationdrift.New(measureallocationdrift.Dependencies{
+		Profiles:    persistence.NewInvestorProfiles(db),
+		Connections: persistence.NewConnections(db),
+		Holdings:    persistence.NewHoldings(db),
+		Now:         time.Now,
+	})
 }
 
 func allocationOn(dependencies allocationDependencies) api.AllocationFeature {

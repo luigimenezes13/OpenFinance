@@ -136,24 +136,57 @@ func TestBenchmarkWatcher(t *testing.T) {
 var errBenchmarkDown = errors.New("benchmark down")
 
 func TestCatalog(t *testing.T) {
-	t.Run("should register the benchmark watcher as an organization agent reacting to recorded positions", func(t *testing.T) {
-		catalog, err := rules.Catalog(&reader{})
+	tests := []struct {
+		name    string
+		allowed agent.Natures
+		agents  []string
+		events  []string
+	}{
+		{"should register only the benchmark watcher while advice is off", agent.AllowNatures(suggestion.Organization),
+			[]string{"benchmark-watcher"}, []string{"PositionRecorded"}},
+		{"should register the allocation reviewer as advice reacting to positions and profiles once advice is on", agent.AllowNatures(suggestion.Organization, suggestion.InvestmentAdvice),
+			[]string{"benchmark-watcher", "allocation-reviewer"}, []string{"InvestorProfileAssessed", "PositionRecorded"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			catalog, err := rules.Catalog(&reader{}, &driftReader{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			roster := agent.NewRoster(tt.allowed, catalog...)
+
+			if diff := cmp.Diff(tt.events, roster.EventNames()); diff != "" {
+				t.Errorf("event names mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.agents, keysOf(roster)); diff != "" {
+				t.Errorf("agents mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+	t.Run("should never ask the drift while advice is off", func(t *testing.T) {
+		drifts := &driftReader{allocation: drifted}
+		catalog, err := rules.Catalog(&reader{err: performance.ErrNotMeasurable}, drifts)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		organizing := agent.NewRoster(agent.AllowNatures(suggestion.Organization), catalog...)
-
-		if diff := cmp.Diff([]string{"PositionRecorded"}, organizing.EventNames()); diff != "" {
-			t.Errorf("event names mismatch (-want +got):\n%s", diff)
-		}
-		keys := []string{}
-		_ = organizing.Each(func(a agent.Agent) error {
-			keys = append(keys, a.Key().String())
-			return nil
+		err = agent.NewRoster(agent.AllowNatures(suggestion.Organization), catalog...).ReactingTo("PositionRecorded").Each(func(a agent.Agent) error {
+			_, _, err := a.Consider(t.Context(), positionRecorded())
+			return err
 		})
-		if diff := cmp.Diff([]string{"benchmark-watcher"}, keys); diff != "" {
-			t.Errorf("agents mismatch (-want +got):\n%s", diff)
+
+		if err != nil || len(drifts.asked) != 0 {
+			t.Errorf("Consider() error = %v and the drift was asked %d times, want nil and never", err, len(drifts.asked))
 		}
 	})
+}
+
+func keysOf(roster agent.Roster) []string {
+	keys := []string{}
+	_ = roster.Each(func(a agent.Agent) error {
+		keys = append(keys, a.Key().String())
+		return nil
+	})
+	return keys
 }

@@ -27,31 +27,44 @@ const (
 	expiryInterval = time.Hour
 )
 
-// agentNatures are the natures of the agents each value of
-// ALLOCATION_SUGGESTION lets run. Off, the default, runs only the agents that
-// organize what already happened. Advice agents need it on and, besides, an
-// advice policy that allows them: only AdviceDisabled ships (Res. CVM 19).
-var agentNatures = map[string]agent.Natures{
-	"off": agent.AllowNatures(suggestion.Organization),
-	"on":  agent.AllowNatures(suggestion.Organization, suggestion.InvestmentAdvice),
+// agentAllowance is what one value of ALLOCATION_SUGGESTION lets the agents
+// do: the natures of the agents that run and the policy the aggregate asks
+// before a suggestion of investment advice. Both locks open together.
+type agentAllowance struct {
+	natures agent.Natures
+	policy  suggestion.AdvicePolicy
+}
+
+// agentAllowances follow ALLOCATION_SUGGESTION. Off, the default, runs only
+// the agents that organize what already happened, and the aggregate refuses
+// advice. On is for the operator alone: advising anyone else depends on a
+// legal opinion (Res. CVM 19).
+var agentAllowances = map[string]agentAllowance{
+	"off": {natures: agent.AllowNatures(suggestion.Organization), policy: suggestion.AdviceDisabled{}},
+	"on":  {natures: agent.AllowNatures(suggestion.Organization, suggestion.InvestmentAdvice), policy: suggestion.AdviceToOperator{}},
 }
 
 type agentsDependencies struct {
 	db         *sql.DB
 	measurer   *measureperformance.Measurer
+	drift      agentsportfolio.DriftMeasurer
 	wiring     outboxWiring
 	allocation string
 	now        func() time.Time
 }
 
 func rosterFor(allocation string, candidates ...agent.Agent) agent.Roster {
-	return agent.NewRoster(agentNatures[allocation], candidates...)
+	return agent.NewRoster(agentAllowances[allocation].natures, candidates...)
+}
+
+func advicePolicyFor(allocation string) suggestion.AdvicePolicy {
+	return agentAllowances[allocation].policy
 }
 
 // newAgents subscribes the agents to the outbox and schedules the expiry of
 // the suggestions, so call it before the queue starts.
 func newAgents(d agentsDependencies) (*api.Suggestions, error) {
-	catalog, err := rules.Catalog(agentsportfolio.NewPerformance(d.measurer))
+	catalog, err := rules.Catalog(agentsportfolio.NewPerformance(d.measurer), agentsportfolio.NewAllocationDrift(d.drift))
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +72,7 @@ func newAgents(d agentsDependencies) (*api.Suggestions, error) {
 	suggester := suggestaction.New(suggestaction.Dependencies{
 		Suggestions: stored,
 		UnitOfWork:  d.wiring.agents,
-		Policy:      suggestion.AdviceDisabled{},
+		Policy:      advicePolicyFor(d.allocation),
 		Now:         d.now,
 		NewID:       uuid.New,
 	})
