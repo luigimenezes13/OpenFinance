@@ -17,3 +17,8 @@ func WorkDelivery(ctx context.Context, queue *Queue, db *sql.DB, subscriber stri
 	worker := &deliveryWorker{db: db, subscriptions: queue.subscriptions}
 	return worker.Work(ctx, &river.Job[delivery]{Args: delivery{Subscriber: subscriber, EventID: eventID}})
 }
+
+func WorkTask(ctx context.Context, queue *Queue, task string) error {
+	worker := &periodicWorker{tasks: queue.tasks}
+	return worker.Work(ctx, &river.Job[periodicRun]{Args: periodicRun{Task: task}})
+}

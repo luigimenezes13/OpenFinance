@@ -33,11 +33,14 @@ func DefaultConfig(logger *slog.Logger) Config {
 type Queue struct {
 	client        *river.Client[*sql.Tx]
 	subscriptions *Subscriptions
+	tasks         *tasks
 }
 
 func NewQueue(db *sql.DB, subscriptions *Subscriptions, config Config) (*Queue, error) {
+	scheduled := &tasks{byName: map[string]Task{}}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &deliveryWorker{db: db, subscriptions: subscriptions})
+	river.AddWorker(workers, &periodicWorker{tasks: scheduled})
 	client, err := river.NewClient(riverdatabasesql.New(db), &river.Config{
 		PollOnly:          true,
 		FetchPollInterval: config.PollInterval,
@@ -50,7 +53,7 @@ func NewQueue(db *sql.DB, subscriptions *Subscriptions, config Config) (*Queue, 
 	if err != nil {
 		return nil, fmt.Errorf("outbox: river client: %w", err)
 	}
-	return &Queue{client: client, subscriptions: subscriptions}, nil
+	return &Queue{client: client, subscriptions: subscriptions, tasks: scheduled}, nil
 }
 
 // Writer records events through this queue, with mappers to seal them.
