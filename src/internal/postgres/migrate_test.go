@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -15,7 +17,7 @@ import (
 func TestMigrate(t *testing.T) {
 	db := postgrestest.NewEmpty(t)
 
-	for _, want := range [][]string{{"0001_init.sql"}, nil} {
+	for _, want := range [][]string{{"0001_init.sql", "0002_portfolio.sql"}, nil} {
 		got, err := postgres.Migrate(t.Context(), db)
 		if err != nil {
 			t.Fatalf("Migrate() error = %v, want nil", err)
@@ -26,7 +28,9 @@ func TestMigrate(t *testing.T) {
 	}
 }
 
-// TestMigrateMatchesDeprecated proves that both versions can use one database.
+// TestMigrateMatchesDeprecated proves that both versions can use one database:
+// the tables of deprecated are the same in both, and the later migrations only
+// add the portfolio tables, which deprecated does not have.
 func TestMigrateMatchesDeprecated(t *testing.T) {
 	old := postgrestest.NewEmpty(t)
 	applyDeprecated(t, old)
@@ -34,17 +38,37 @@ func TestMigrateMatchesDeprecated(t *testing.T) {
 	if len(want) == 0 {
 		t.Fatal("deprecated created no tables")
 	}
+	if got := portfolioTables(want); len(got) != 0 {
+		t.Fatalf("deprecated has portfolio tables, so leaving them out hides a difference: %v", got)
+	}
 
-	if diff := cmp.Diff(want, schema(t, postgrestest.New(t))); diff != "" {
+	src := schema(t, postgrestest.New(t))
+	if diff := cmp.Diff(want, deprecatedTables(src)); diff != "" {
 		t.Errorf("new database differs from deprecated (-deprecated +src):\n%s", diff)
 	}
 
 	if _, err := postgres.Migrate(t.Context(), old); err != nil {
 		t.Fatalf("Migrate(deprecated database) error = %v, want nil", err)
 	}
-	if diff := cmp.Diff(want, schema(t, old)); diff != "" {
+	migrated := schema(t, old)
+	if diff := cmp.Diff(want, deprecatedTables(migrated)); diff != "" {
 		t.Errorf("Migrate changed the deprecated database (-before +after):\n%s", diff)
 	}
+	if diff := cmp.Diff(portfolioTables(src), portfolioTables(migrated)); diff != "" {
+		t.Errorf("portfolio tables on the deprecated database differ (-new database +deprecated database):\n%s", diff)
+	}
+}
+
+func deprecatedTables(lines []string) []string {
+	return slices.DeleteFunc(slices.Clone(lines), isPortfolio)
+}
+
+func portfolioTables(lines []string) []string {
+	return slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return !isPortfolio(line) })
+}
+
+func isPortfolio(line string) bool {
+	return strings.HasPrefix(line, "portfolio_")
 }
 
 func applyDeprecated(t *testing.T, db *sql.DB) {
