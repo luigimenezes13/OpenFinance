@@ -29,11 +29,12 @@ func TestLoadConfig(t *testing.T) {
 		{
 			name: "defaults",
 			want: config{
-				databaseURL:    "postgres://localhost/test",
-				googleClientID: "client-id",
-				addr:           ":8080",
-				provider:       "mock",
-				pluggyBaseURL:  "https://api.pluggy.ai",
+				databaseURL:      "postgres://localhost/test",
+				googleClientID:   "client-id",
+				addr:             ":8080",
+				provider:         "mock",
+				pluggyBaseURL:    "https://api.pluggy.ai",
+				benchmarkBaseURL: "https://api.bcb.gov.br",
 			},
 		},
 		{
@@ -45,6 +46,7 @@ func TestLoadConfig(t *testing.T) {
 				"PLUGGY_CLIENT_ID":     "id",
 				"PLUGGY_CLIENT_SECRET": "secret",
 				"PLUGGY_BASE_URL":      "http://127.0.0.1:9999",
+				"BENCHMARK_BASE_URL":   "http://127.0.0.1:9998",
 			},
 			want: config{
 				databaseURL:        "postgres://localhost/test",
@@ -55,6 +57,7 @@ func TestLoadConfig(t *testing.T) {
 				pluggyClientID:     "id",
 				pluggyClientSecret: "secret",
 				pluggyBaseURL:      "http://127.0.0.1:9999",
+				benchmarkBaseURL:   "http://127.0.0.1:9998",
 			},
 		},
 	}
