@@ -12,7 +12,7 @@ const (
 	defaultOpenRouterBaseURL       = "https://openrouter.ai/api/v1"
 	defaultOpenRouterModel         = "google/gemma-4-31b-it:free"
 	defaultOpenRouterFallbackModel = "mistralai/mistral-nemo"
-	defaultOpenRouterCallLimit     = 20
+	defaultOpenRouterCallLimit     = openrouter.MaxCalls
 )
 
 // agentReasoningConfig is how the agents reason: by rules alone, or by rules
@@ -82,8 +82,8 @@ func callLimitOf(value string) (int, error) {
 		return defaultOpenRouterCallLimit, nil
 	}
 	limit, err := strconv.Atoi(value)
-	if err != nil || limit <= 0 {
-		return 0, fmt.Errorf("OPENROUTER_CALL_LIMIT must be a positive integer, got %q", value)
+	if err != nil || limit < 1 || limit > openrouter.MaxCalls {
+		return 0, fmt.Errorf("OPENROUTER_CALL_LIMIT must be an integer from 1 to %d, a ceiling it can only lower, got %q", openrouter.MaxCalls, value)
 	}
 	return limit, nil
 }

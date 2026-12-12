@@ -236,6 +236,13 @@ func TestLoadConfigAgentReasoning(t *testing.T) {
 			}},
 		},
 	}
+	for _, limit := range []string{"1", "20"} {
+		t.Run("should accept a call limit from 1 to 20, such as "+limit, func(t *testing.T) {
+			if _, err := loadConfig(env(map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": limit})); err != nil {
+				t.Errorf("loadConfig(OPENROUTER_CALL_LIMIT=%s) error = %v, want nil", limit, err)
+			}
+		})
+	}
 	for _, tt := range accepted {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := loadConfig(env(tt.changes))
@@ -256,7 +263,8 @@ func TestLoadConfigAgentReasoning(t *testing.T) {
 		{"should refuse llm without a key", map[string]string{"AGENT_REASONING": "llm"}, []string{"AGENT_REASONING=llm", "OPENROUTER_API_KEY"}},
 		{"should refuse a reasoning it does not know", map[string]string{"AGENT_REASONING": "model"}, []string{"AGENT_REASONING", "rules", "llm", `"model"`}},
 		{"should refuse a reasoning in another case", map[string]string{"AGENT_REASONING": "LLM"}, []string{"AGENT_REASONING", `"LLM"`}},
-		{"should refuse a call limit of zero", map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": "0"}, []string{"OPENROUTER_CALL_LIMIT", "positive integer", `"0"`}},
+		{"should refuse a call limit of zero", map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": "0"}, []string{"OPENROUTER_CALL_LIMIT", "from 1 to 20", `"0"`}},
+		{"should refuse a call limit above the ceiling of 20", map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": "21"}, []string{"OPENROUTER_CALL_LIMIT", "from 1 to 20", "only lower", `"21"`}},
 		{"should refuse a negative call limit", map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": "-3"}, []string{"OPENROUTER_CALL_LIMIT", `"-3"`}},
 		{"should refuse a call limit that is no integer", map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": "twenty"}, []string{"OPENROUTER_CALL_LIMIT", `"twenty"`}},
 	}
