@@ -18,6 +18,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/api"
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
+	"github.com/luigimenezes13/OpenFinance/src/internal/outbox"
 	"github.com/luigimenezes13/OpenFinance/src/internal/pluggy"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/centralbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
@@ -67,17 +68,28 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	queue, unitOfWork, err := newOutbox(db, log)
+	wiring, err := newOutbox(db, log, outbox.DefaultConfig(log))
 	if err != nil {
 		return err
 	}
 	selected := providersOf[c.provider](c, db)
-	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected, c.allocationSuggestion, db, unitOfWork), db.PingContext, log)
-	if err := queue.Start(ctx); err != nil {
+	suggestions, err := newAgents(agentsDependencies{
+		db:         db,
+		measurer:   measureperformance.New(persistence.NewHistory(db), selected.benchmark, time.Now),
+		wiring:     wiring,
+		allocation: c.allocationSuggestion,
+		now:        time.Now,
+	})
+	if err != nil {
+		return err
+	}
+	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected, c.allocationSuggestion, db, wiring.portfolio), db.PingContext, log).
+		WithSuggestions(suggestions)
+	if err := wiring.queue.Start(ctx); err != nil {
 		return err
 	}
 	served := serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
-	return errors.Join(served, queue.Stop(shutdownTimeout))
+	return errors.Join(served, wiring.queue.Stop(shutdownTimeout))
 }
 
 // providers are what one provider reads: bank accounts and investments, and
