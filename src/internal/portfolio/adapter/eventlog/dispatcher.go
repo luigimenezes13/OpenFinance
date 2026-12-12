@@ -21,10 +21,11 @@ type Dispatcher struct {
 
 func New(log *slog.Logger) *Dispatcher {
 	return &Dispatcher{log: log, mappers: map[string]Mapper{
-		"InstitutionConnected":   InstitutionConnectedMapper{},
-		"PositionRecorded":       PositionRecordedMapper{},
-		"MovementRegistered":     MovementRegisteredMapper{},
-		"PerformanceFeeAssessed": PerformanceFeeAssessedMapper{},
+		"InstitutionConnected":    InstitutionConnectedMapper{},
+		"PositionRecorded":        PositionRecordedMapper{},
+		"MovementRegistered":      MovementRegisteredMapper{},
+		"PerformanceFeeAssessed":  PerformanceFeeAssessedMapper{},
+		"InvestorProfileAssessed": InvestorProfileAssessedMapper{},
 	}}
 }
 

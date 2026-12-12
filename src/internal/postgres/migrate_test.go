@@ -17,7 +17,7 @@ import (
 func TestMigrate(t *testing.T) {
 	db := postgrestest.NewEmpty(t)
 
-	for _, want := range [][]string{{"0001_init.sql", "0002_portfolio.sql", "0003_benchmark_rates.sql", "0004_portfolio_fee_assessments.sql"}, nil} {
+	for _, want := range [][]string{{"0001_init.sql", "0002_portfolio.sql", "0003_benchmark_rates.sql", "0004_portfolio_fee_assessments.sql", "0005_portfolio_investor_profiles.sql"}, nil} {
 		got, err := postgres.Migrate(t.Context(), db)
 		if err != nil {
 			t.Fatalf("Migrate() error = %v, want nil", err)
