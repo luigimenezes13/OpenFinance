@@ -6,6 +6,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/profile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared/events"
 )
 
@@ -71,5 +72,21 @@ func (PerformanceFeeAssessedMapper) Attributes(event events.Event) []slog.Attr {
 		slog.String("investor_id", assessed.Investor().String()),
 		slog.String("semester", assessed.Semester().Code()),
 		slog.String("charging", assessed.Charging()),
+	}
+}
+
+// InvestorProfileAssessedMapper leaves the answers of the investor out of the
+// log.
+type InvestorProfileAssessedMapper struct{}
+
+func (InvestorProfileAssessedMapper) Attributes(event events.Event) []slog.Attr {
+	assessed, ok := event.(profile.InvestorProfileAssessed)
+	if !ok {
+		return nil
+	}
+	return []slog.Attr{
+		slog.String("investor_id", assessed.Investor().String()),
+		slog.String("risk_profile", assessed.RiskProfile().Code()),
+		slog.String("valid_until", assessed.ValidUntil().String()),
 	}
 }

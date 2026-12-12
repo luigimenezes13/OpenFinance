@@ -18,6 +18,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/performance"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/profile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared/events"
 )
@@ -51,7 +52,12 @@ func recordedEvents(t *testing.T) []events.Event {
 	amount := mustID(shared.NewMoney(1000, shared.BRL))
 	h.Record(mustID(holding.NewPositionSnapshot(shared.DateOf(at), amount, amount, shared.ZeroMoney(shared.BRL))))
 	h.Register(mustID(holding.NewMovement("mv-1", holding.Contribution, amount, at)))
-	return slices.Concat(c.RecordedEvents(), h.RecordedEvents(), assessedFee(investor).RecordedEvents())
+	return slices.Concat(c.RecordedEvents(), h.RecordedEvents(), assessedFee(investor).RecordedEvents(), assessedProfile(investor).RecordedEvents())
+}
+
+func assessedProfile(investor shared.InvestorID) *profile.InvestorProfile {
+	answers := profile.NewAnswers(profile.Growth, profile.NewFinancialSituation(profile.ReserveKept, profile.OverFiveYears), profile.Experienced)
+	return mustID(profile.Assess(investor, answers, at))
 }
 
 func assessedFee(investor shared.InvestorID) *fee.Assessment {
@@ -96,7 +102,11 @@ func TestDispatch(t *testing.T) {
 			"level": "INFO", "msg": "domain event", "event": "PerformanceFeeAssessed", "occurred_at": "2026-12-11T10:00:00Z",
 			"assessment_id": assessmentUUID.String(), "investor_id": investorUUID.String(), "semester": "2026-H1", "charging": "disabled",
 		}},
-		{"should log an event it has no mapper for with its name only", 4, map[string]any{
+		{"should log that the profile of an investor was assessed, without the answers", 4, map[string]any{
+			"level": "INFO", "msg": "domain event", "event": "InvestorProfileAssessed", "occurred_at": "2026-12-11T10:00:00Z",
+			"investor_id": investorUUID.String(), "risk_profile": "bold", "valid_until": "2028-12-10",
+		}},
+		{"should log an event it has no mapper for with its name only", 5, map[string]any{
 			"level": "INFO", "msg": "domain event", "event": "SomethingHappened", "occurred_at": "2026-12-11T10:00:00Z",
 		}},
 	}
