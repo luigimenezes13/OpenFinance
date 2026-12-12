@@ -17,7 +17,9 @@ import (
 func TestMigrate(t *testing.T) {
 	db := postgrestest.NewEmpty(t)
 
-	for _, want := range [][]string{{"0001_init.sql", "0002_portfolio.sql", "0003_benchmark_rates.sql", "0004_portfolio_fee_assessments.sql", "0005_portfolio_investor_profiles.sql"}, nil} {
+	files := []string{"0001_init.sql", "0002_portfolio.sql", "0003_benchmark_rates.sql", "0004_portfolio_fee_assessments.sql", "0005_portfolio_investor_profiles.sql", "0006_outbox_events.sql"}
+	river := []string{"river 001", "river 002", "river 003", "river 004", "river 005", "river 006", "river 007", "river 008"}
+	for _, want := range [][]string{slices.Concat(files, river), nil} {
 		got, err := postgres.Migrate(t.Context(), db)
 		if err != nil {
 			t.Fatalf("Migrate() error = %v, want nil", err)
@@ -67,13 +69,17 @@ func addedTables(lines []string) []string {
 	return slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return !isAddedBySrc(line) })
 }
 
+// isAddedBySrc names river_migration too: deprecated applies the SQL of River
+// with Atlas, without the table where River keeps its own versions.
 func isAddedBySrc(line string) bool {
-	return strings.HasPrefix(line, "portfolio_") || strings.HasPrefix(line, "benchmark_rates ")
+	return slices.ContainsFunc([]string{"portfolio_", "benchmark_rates ", "outbox_events ", "river_migration "}, func(prefix string) bool {
+		return strings.HasPrefix(line, prefix)
+	})
 }
 
 func applyDeprecated(t *testing.T, db *sql.DB) {
 	t.Helper()
-	for _, dir := range []string{"financialtracking", "identity"} {
+	for _, dir := range []string{"financialtracking", "identity", "river"} {
 		files, err := filepath.Glob("../../../deprecated/migrations/" + dir + "/*.sql")
 		if err != nil {
 			t.Fatalf("list %s migrations: %v", dir, err)
@@ -83,11 +89,23 @@ func applyDeprecated(t *testing.T, db *sql.DB) {
 			if err != nil {
 				t.Fatalf("read migration: %v", err)
 			}
-			if _, err := db.ExecContext(t.Context(), string(script)); err != nil {
-				t.Fatalf("apply %s: %v", file, err)
+			for _, step := range riverSteps(string(script)) {
+				if _, err := db.ExecContext(t.Context(), step); err != nil {
+					t.Fatalf("apply %s: %v", file, err)
+				}
 			}
 		}
 	}
+}
+
+// riverSteps splits the SQL of River into its versions, as psql and Atlas run
+// them: a value added to an enum is only usable after its own transaction.
+func riverSteps(script string) []string {
+	var steps []string
+	for _, version := range strings.Split(script, "-- River main migration") {
+		steps = append(steps, "--"+version)
+	}
+	return steps
 }
 
 // schema describes the columns, constraints and indexes of the product tables.

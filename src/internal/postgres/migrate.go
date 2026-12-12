@@ -13,8 +13,18 @@ import (
 var migrations embed.FS
 
 // Migrate applies the migrations that db does not have yet, in name order and
-// one transaction each, and returns their names.
+// one transaction each, then the versions of River's queue, and returns their
+// names.
 func Migrate(ctx context.Context, db *sql.DB) ([]string, error) {
+	applied, err := migrateFiles(ctx, db)
+	if err != nil {
+		return applied, err
+	}
+	river, err := migrateRiver(ctx, db)
+	return append(applied, river...), err
+}
+
+func migrateFiles(ctx context.Context, db *sql.DB) ([]string, error) {
 	_, err := db.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			name       text        NOT NULL PRIMARY KEY,
