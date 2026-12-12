@@ -11,6 +11,7 @@ import (
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
+	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 )
 
 // FeeAssessments stores the performance fee assessments. The due amount is
@@ -27,7 +28,7 @@ func NewFeeAssessments(db *sql.DB) *FeeAssessments {
 
 func (r *FeeAssessments) Add(ctx context.Context, a *fee.Assessment) error {
 	m := a.Memento()
-	result, err := r.db.ExecContext(ctx, `
+	result, err := postgres.Using(ctx, r.db).ExecContext(ctx, `
 		INSERT INTO portfolio_fee_assessments (
 			id, investor_id, semester, benchmark, benchmark_share, fee_rate, mark_index, mark_day,
 			valued_on, portfolio_value, portfolio_index, benchmark_factor, excess_amount,
@@ -52,7 +53,7 @@ const selectFeeAssessment = `
 	FROM portfolio_fee_assessments WHERE investor_id = $1 `
 
 func (r *FeeAssessments) ByInvestor(ctx context.Context, investor shared.InvestorID) (fee.Assessments, error) {
-	rows, err := r.db.QueryContext(ctx, selectFeeAssessment+`ORDER BY semester`, investor.UUID())
+	rows, err := postgres.Using(ctx, r.db).QueryContext(ctx, selectFeeAssessment+`ORDER BY semester`, investor.UUID())
 	if err != nil {
 		return fee.Assessments{}, fmt.Errorf("select fee assessments: %w", err)
 	}
@@ -64,7 +65,7 @@ func (r *FeeAssessments) ByInvestor(ctx context.Context, investor shared.Investo
 }
 
 func (r *FeeAssessments) Latest(ctx context.Context, investor shared.InvestorID) (*fee.Assessment, error) {
-	found, err := scanFeeAssessment(r.db.QueryRowContext(ctx, selectFeeAssessment+`ORDER BY semester DESC LIMIT 1`, investor.UUID()).Scan)
+	found, err := scanFeeAssessment(postgres.Using(ctx, r.db).QueryRowContext(ctx, selectFeeAssessment+`ORDER BY semester DESC LIMIT 1`, investor.UUID()).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fee.ErrNoAssessment
 	}

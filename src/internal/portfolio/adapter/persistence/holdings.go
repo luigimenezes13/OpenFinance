@@ -10,6 +10,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
+	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 )
 
 type Holdings struct {
@@ -46,7 +47,7 @@ func (r *Holdings) where(ctx context.Context, column string, value uuid.UUID) (h
 }
 
 func (r *Holdings) mementos(ctx context.Context, column string, value uuid.UUID) ([]holding.Memento, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := postgres.Using(ctx, r.db).QueryContext(ctx, `
 		SELECT h.id, h.investor_id, h.connection_id, h.reference, h.name, h.kind, h.currency, h.status,
 			s.as_of, s.gross_amount, s.net_amount, s.taxes_amount
 		FROM portfolio_holdings h
@@ -64,7 +65,7 @@ func (r *Holdings) mementos(ctx context.Context, column string, value uuid.UUID)
 }
 
 func (r *Holdings) movementReferences(ctx context.Context, column string, value uuid.UUID) (map[uuid.UUID][]string, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := postgres.Using(ctx, r.db).QueryContext(ctx, `
 		SELECT m.holding_id, m.reference
 		FROM portfolio_movements m JOIN portfolio_holdings h ON h.id = m.holding_id
 		WHERE `+column+` = $1
@@ -97,17 +98,18 @@ func (r *Holdings) SaveAll(ctx context.Context, holdings holding.Holdings) error
 	var mementos []holding.Memento
 	holdings.Each(func(h *holding.Holding) { mementos = append(mementos, h.Memento()) })
 
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("save holdings: %w", err)
-	}
-	defer tx.Rollback()
+	return postgres.InTransaction(ctx, r.db, func(ctx context.Context, tx *sql.Tx) error {
+		return saveHoldings(ctx, tx, mementos)
+	})
+}
+
+func saveHoldings(ctx context.Context, tx *sql.Tx, mementos []holding.Memento) error {
 	for _, m := range mementos {
 		if err := saveHolding(ctx, tx, m); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func saveHolding(ctx context.Context, tx *sql.Tx, m holding.Memento) error {
