@@ -79,6 +79,8 @@ func run(log *slog.Logger) error {
 		drift:      newDriftMeasurer(db),
 		wiring:     wiring,
 		allocation: c.allocationSuggestion,
+		reasoning:  c.reasoning,
+		log:        log,
 		now:        time.Now,
 	})
 	if err != nil {

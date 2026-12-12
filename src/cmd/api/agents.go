@@ -2,10 +2,12 @@ package main
 
 import (
 	"database/sql"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/luigimenezes13/OpenFinance/src/internal/agents/adapter/openrouter"
 	agentspersistence "github.com/luigimenezes13/OpenFinance/src/internal/agents/adapter/persistence"
 	agentsportfolio "github.com/luigimenezes13/OpenFinance/src/internal/agents/adapter/portfolio"
 	"github.com/luigimenezes13/OpenFinance/src/internal/agents/adapter/subscriber"
@@ -18,6 +20,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/agents/domain/agent"
 	"github.com/luigimenezes13/OpenFinance/src/internal/agents/domain/suggestion"
 	"github.com/luigimenezes13/OpenFinance/src/internal/agents/reasoning/rules"
+	"github.com/luigimenezes13/OpenFinance/src/internal/agents/reasoning/worded"
 	"github.com/luigimenezes13/OpenFinance/src/internal/api"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureperformance"
 )
@@ -50,6 +53,8 @@ type agentsDependencies struct {
 	drift      agentsportfolio.DriftMeasurer
 	wiring     outboxWiring
 	allocation string
+	reasoning  agentReasoningConfig
+	log        *slog.Logger
 	now        func() time.Time
 }
 
@@ -61,10 +66,46 @@ func advicePolicyFor(allocation string) suggestion.AdvicePolicy {
 	return agentAllowances[allocation].policy
 }
 
+// reasoningDecorators follow AGENT_REASONING. Rules build no client and leave
+// every reasoning as it is. A model only words what a rule of an organization
+// agent already decided; investment advice never reaches it.
+var reasoningDecorators = map[string]func(openRouterConfig, *slog.Logger) (agent.Decorator, error){
+	"rules": func(openRouterConfig, *slog.Logger) (agent.Decorator, error) { return keepReasoning, nil },
+	"llm":   wordByOpenRouter,
+}
+
+func keepReasoning(_ suggestion.AgentKey, _ suggestion.Nature, reasoning agent.Reasoning) agent.Reasoning {
+	return reasoning
+}
+
+func wordByOpenRouter(c openRouterConfig, log *slog.Logger) (agent.Decorator, error) {
+	budget, err := openrouter.NewCallBudget(c.callLimit)
+	if err != nil {
+		return nil, err
+	}
+	return worded.Decorator(openrouter.New(c.settings, budget), log), nil
+}
+
+func decoratedCatalog(d agentsDependencies) ([]agent.Agent, error) {
+	catalog, err := rules.Catalog(agentsportfolio.NewPerformance(d.measurer), agentsportfolio.NewAllocationDrift(d.drift))
+	if err != nil {
+		return nil, err
+	}
+	decorate, err := reasoningDecorators[d.reasoning.name](d.reasoning.openRouter, d.log)
+	if err != nil {
+		return nil, err
+	}
+	decorated := make([]agent.Agent, 0, len(catalog))
+	for _, candidate := range catalog {
+		decorated = append(decorated, candidate.DecoratedBy(decorate))
+	}
+	return decorated, nil
+}
+
 // newAgents subscribes the agents to the outbox and schedules the expiry of
 // the suggestions, so call it before the queue starts.
 func newAgents(d agentsDependencies) (*api.Suggestions, error) {
-	catalog, err := rules.Catalog(agentsportfolio.NewPerformance(d.measurer), agentsportfolio.NewAllocationDrift(d.drift))
+	catalog, err := decoratedCatalog(d)
 	if err != nil {
 		return nil, err
 	}

@@ -98,6 +98,8 @@ func TestAdvicePolicyFor(t *testing.T) {
 	}
 }
 
+var rulesOnly = agentReasoningConfig{name: "rules"}
+
 const deliveryDeadline = 15 * time.Second
 
 func await(t *testing.T, db *sql.DB, what string, query string, want int) {
@@ -155,7 +157,7 @@ func TestAgentsThroughTheQueue(t *testing.T) {
 	discard := slog.New(slog.DiscardHandler)
 	wiring := must(newOutbox(db, discard, outbox.Config{MaxWorkers: 2, JobTimeout: 5 * time.Second, PollInterval: 20 * time.Millisecond, Logger: discard}))
 	measurer := measureperformance.New(persistence.NewHistory(db), mockbank.CDI{}, time.Now)
-	if _, err := newAgents(agentsDependencies{db: db, measurer: measurer, drift: newDriftMeasurer(db), wiring: wiring, allocation: "off", now: time.Now}); err != nil {
+	if _, err := newAgents(agentsDependencies{db: db, measurer: measurer, drift: newDriftMeasurer(db), wiring: wiring, allocation: "off", reasoning: rulesOnly, now: time.Now}); err != nil {
 		t.Fatal(err)
 	}
 	investor := must(shared.NewInvestorID(uuid.New()))
@@ -267,7 +269,7 @@ func startDriftedScenario(t *testing.T, allocation string) allocationScenario {
 	wiring := must(newOutbox(db, discard, outbox.Config{MaxWorkers: 2, JobTimeout: 5 * time.Second, PollInterval: 20 * time.Millisecond, Logger: discard}))
 	drift := &countedDrift{measurer: newDriftMeasurer(db)}
 	measurer := measureperformance.New(persistence.NewHistory(db), mockbank.CDI{}, time.Now)
-	suggestions, err := newAgents(agentsDependencies{db: db, measurer: measurer, drift: drift, wiring: wiring, allocation: allocation, now: time.Now})
+	suggestions, err := newAgents(agentsDependencies{db: db, measurer: measurer, drift: drift, wiring: wiring, allocation: allocation, reasoning: rulesOnly, now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
