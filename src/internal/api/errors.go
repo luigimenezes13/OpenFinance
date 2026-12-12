@@ -7,6 +7,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/performance"
@@ -76,6 +77,9 @@ var errorCodes = []struct {
 	{shared.ErrDateRange, http.StatusUnprocessableEntity, "invalid_period"},
 	{performance.ErrNotTracked, http.StatusNotFound, "portfolio_not_tracked"},
 	{benchmark.ErrUnavailable, http.StatusBadGateway, "benchmark_unavailable"},
+	{fee.ErrAlreadyAssessed, http.StatusConflict, "fee_already_assessed"},
+	{fee.ErrSemesterOpen, http.StatusUnprocessableEntity, "semester_not_closed"},
+	{fee.ErrSemesterNotTracked, http.StatusUnprocessableEntity, "semester_not_tracked"},
 }
 
 // fail answers the request with err. An unexpected error goes to the log, and

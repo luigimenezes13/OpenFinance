@@ -107,3 +107,47 @@ func TestLoadConfigRefuses(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfigPerformanceFeeCharging(t *testing.T) {
+	accepted := []struct {
+		name  string
+		value string
+	}{
+		{"should accept no value, which is off", ""},
+		{"should accept off", "off"},
+	}
+	for _, tt := range accepted {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := loadConfig(env(map[string]string{"PERFORMANCE_FEE_CHARGING": tt.value})); err != nil {
+				t.Errorf("loadConfig(PERFORMANCE_FEE_CHARGING=%q) error = %v, want nil", tt.value, err)
+			}
+		})
+	}
+
+	refused := []struct {
+		name  string
+		value string
+		want  []string
+	}{
+		{
+			"should refuse on, because charging is not implemented and is not a switch",
+			"on",
+			[]string{"PERFORMANCE_FEE_CHARGING=on", "not implemented", "product decision", "legal opinion", "Res. CVM 19, art. 16", "cannot be enabled by an environment variable"},
+		},
+		{"should refuse a value it does not know", "true", []string{"PERFORMANCE_FEE_CHARGING", "off", `"true"`}},
+		{"should refuse a value in another case", "OFF", []string{"PERFORMANCE_FEE_CHARGING", `"OFF"`}},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := loadConfig(env(map[string]string{"PERFORMANCE_FEE_CHARGING": tt.value}))
+			if err == nil {
+				t.Fatalf("loadConfig(PERFORMANCE_FEE_CHARGING=%q) = %+v, want an error", tt.value, got)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("loadConfig(PERFORMANCE_FEE_CHARGING=%q) error = %q, want it to say %q", tt.value, err, want)
+				}
+			}
+		})
+	}
+}

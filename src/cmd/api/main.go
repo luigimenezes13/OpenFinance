@@ -21,12 +21,15 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/centralbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessperformancefee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listfeeassessments"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureperformance"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
@@ -94,6 +97,8 @@ func newPortfolio(selected providers, db *sql.DB, log *slog.Logger) *api.Portfol
 	provider := selected.investments
 	connections := persistence.NewConnections(db)
 	holdings := persistence.NewHoldings(db)
+	history := persistence.NewHistory(db)
+	assessments := persistence.NewFeeAssessments(db)
 	dispatcher := eventlog.New(log)
 	return &api.Portfolio{
 		Connector: connectinstitution.New(connections, provider, dispatcher, time.Now, uuid.New),
@@ -107,7 +112,18 @@ func newPortfolio(selected providers, db *sql.DB, log *slog.Logger) *api.Portfol
 			NewID:       uuid.New,
 		}),
 		Consolidator: consolidateportfolio.New(connections, holdings),
-		Measurer:     measureperformance.New(persistence.NewHistory(db), selected.benchmark, time.Now),
+		Measurer:     measureperformance.New(history, selected.benchmark, time.Now),
+		FeeAssessor: assessperformancefee.New(assessperformancefee.Dependencies{
+			History:     history,
+			Benchmark:   selected.benchmark,
+			Assessments: assessments,
+			Schedule:    fee.DefaultSchedule(),
+			Policy:      fee.ChargingDisabled{},
+			Dispatcher:  dispatcher,
+			Now:         time.Now,
+			NewID:       uuid.New,
+		}),
+		FeeLister: listfeeassessments.New(assessments, fee.ChargingDisabled{}),
 	}
 }
 
