@@ -11,6 +11,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/performance"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/profile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
@@ -81,6 +82,10 @@ var errorCodes = []struct {
 	{fee.ErrSemesterOpen, http.StatusUnprocessableEntity, "semester_not_closed"},
 	{fee.ErrBenchmarkNotPublished, http.StatusUnprocessableEntity, "benchmark_not_published"},
 	{fee.ErrSemesterNotTracked, http.StatusUnprocessableEntity, "semester_not_tracked"},
+	{errFeatureDisabled, http.StatusNotFound, "feature_disabled"},
+	{profile.ErrAnswer, http.StatusUnprocessableEntity, "invalid_investor_profile_answer"},
+	{profile.ErrNotAssessed, http.StatusNotFound, "investor_profile_not_found"},
+	{profile.ErrExpired, http.StatusUnprocessableEntity, "investor_profile_expired"},
 }
 
 // fail answers the request with err. An unexpected error goes to the log, and

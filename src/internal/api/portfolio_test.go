@@ -20,12 +20,15 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessinvestorprofile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessperformancefee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listfeeassessments"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureallocationdrift"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureperformance"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/readinvestorprofile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
@@ -38,7 +41,7 @@ func emailVerifier(_ context.Context, token string) (user.Identity, error) {
 	return user.Identity{Subject: "test:" + token, Email: token, EmailVerified: true}, nil
 }
 
-func newPortfolio(db *sql.DB, cdi benchmark.Benchmark) *Portfolio {
+func newPortfolio(db *sql.DB, cdi benchmark.Benchmark, allocation func(*sql.DB) AllocationFeature) *Portfolio {
 	connections := persistence.NewConnections(db)
 	holdings := persistence.NewHoldings(db)
 	dispatcher := eventlog.New(slog.New(slog.DiscardHandler))
@@ -61,7 +64,21 @@ func newPortfolio(db *sql.DB, cdi benchmark.Benchmark) *Portfolio {
 			Now:         feeClock,
 			NewID:       uuid.New,
 		}),
-		FeeLister: listfeeassessments.New(persistence.NewFeeAssessments(db), fee.ChargingDisabled{}),
+		FeeLister:  listfeeassessments.New(persistence.NewFeeAssessments(db), fee.ChargingDisabled{}),
+		Allocation: allocation(db),
+	}
+}
+
+func allocationOff(*sql.DB) AllocationFeature { return AllocationOff{} }
+
+func allocationOn(db *sql.DB) AllocationFeature {
+	profiles := persistence.NewInvestorProfiles(db)
+	return AllocationOn{
+		Assessor: assessinvestorprofile.New(profiles, eventlog.New(slog.New(slog.DiscardHandler)), feeClock),
+		Reader:   readinvestorprofile.New(profiles),
+		Measurer: measureallocationdrift.New(measureallocationdrift.Dependencies{
+			Profiles: profiles, Connections: persistence.NewConnections(db), Holdings: persistence.NewHoldings(db), Now: feeClock,
+		}),
 	}
 }
 
@@ -81,8 +98,13 @@ func startPortfolio(t *testing.T) portfolioClient {
 
 func startPortfolioWith(t *testing.T, cdi benchmark.Benchmark) portfolioClient {
 	t.Helper()
+	return startPortfolioWithAllocation(t, cdi, allocationOff)
+}
+
+func startPortfolioWithAllocation(t *testing.T, cdi benchmark.Benchmark, allocation func(*sql.DB) AllocationFeature) portfolioClient {
+	t.Helper()
 	db := postgrestest.New(t)
-	s := NewServer(ledger.NewStore(db), user.NewStore(db, emailVerifier), mockbank.Bank{}, newPortfolio(db, cdi), db.PingContext, slog.New(slog.DiscardHandler))
+	s := NewServer(ledger.NewStore(db), user.NewStore(db, emailVerifier), mockbank.Bank{}, newPortfolio(db, cdi, allocation), db.PingContext, slog.New(slog.DiscardHandler))
 	srv := httptest.NewServer(s.Handler(nil))
 	t.Cleanup(srv.Close)
 	return portfolioClient{t, srv.URL, db}
