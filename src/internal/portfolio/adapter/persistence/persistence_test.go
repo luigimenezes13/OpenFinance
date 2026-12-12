@@ -53,7 +53,12 @@ func newStore(t *testing.T) store {
 
 func (s store) connect(t *testing.T, investor shared.InvestorID, item string) *connection.Connection {
 	t.Helper()
-	c := mustID(connection.Open(mustID(connection.NewID(uuid.New())), investor, "mock", item, "Banco Mock", connectedAt))
+	return s.connectAt(t, investor, item, connectedAt)
+}
+
+func (s store) connectAt(t *testing.T, investor shared.InvestorID, item string, at time.Time) *connection.Connection {
+	t.Helper()
+	c := mustID(connection.Open(mustID(connection.NewID(uuid.New())), investor, "mock", item, "Banco Mock", at))
 	if err := s.connections.Add(t.Context(), c); err != nil {
 		t.Fatalf("Add() error = %v", err)
 	}
@@ -86,9 +91,9 @@ func TestConnections(t *testing.T) {
 	s := newStore(t)
 	ana := mustID(shared.NewInvestorID(uuid.New()))
 	bia := mustID(shared.NewInvestorID(uuid.New()))
-	first := s.connect(t, ana, "item-1")
-	s.connect(t, bia, "item-2")
-	third := s.connect(t, ana, "item-3")
+	first := s.connectAt(t, ana, "item-1", connectedAt)
+	s.connectAt(t, bia, "item-2", connectedAt.Add(time.Minute))
+	third := s.connectAt(t, ana, "item-3", connectedAt.Add(2*time.Minute))
 
 	t.Run("should load what it stored", func(t *testing.T) {
 		got, err := s.connections.ByID(t.Context(), first.ID())

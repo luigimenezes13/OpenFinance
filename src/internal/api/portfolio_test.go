@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -83,8 +84,10 @@ func (c portfolioClient) send(as, method, path, body string) (int, any) {
 	if err != nil {
 		c.t.Fatalf("read answer: %v", err)
 	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
 	var decoded any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	if err := decoder.Decode(&decoded); err != nil {
 		c.t.Fatalf("%s %s answered %d %q, not JSON", method, path, response.StatusCode, raw)
 	}
 	return response.StatusCode, decoded
@@ -172,7 +175,7 @@ func TestPortfolioSynchronization(t *testing.T) {
 
 	for _, round := range []string{"first", "second"} {
 		status, body := c.send("ana", "POST", "/v1/portfolio/connections/"+id+"/synchronizations", "")
-		if status != http.StatusOK || field(body, "holdings") != float64(3) || field(field(body, "connection"), "last_synchronized_at") == nil {
+		if status != http.StatusOK || field(body, "holdings") != json.Number("3") || field(field(body, "connection"), "last_synchronized_at") == nil {
 			t.Fatalf("%s synchronization = %d %v, want 3 holdings and a synchronization time", round, status, body)
 		}
 	}
@@ -193,19 +196,19 @@ func TestPortfolioSynchronization(t *testing.T) {
 		today := time.Now().UTC().Format(time.DateOnly)
 		wantFirst := map[string]any{
 			"id": first["id"], "connection_id": id, "institution_name": "Banco Mock", "name": "CDB Banco Mock 110% CDI",
-			"kind": "fixed_income", "currency": "BRL", "as_of": today, "gross": float64(105000), "net": float64(104210), "taxes": float64(790),
+			"kind": "fixed_income", "currency": "BRL", "as_of": today, "gross": json.Number("105000"), "net": json.Number("104210"), "taxes": json.Number("790"),
 		}
 		if diff := cmp.Diff(wantFirst, first); diff != "" {
 			t.Errorf("first holding mismatch (-want +got):\n%s", diff)
 		}
 		wantTotals := map[string]any{
-			"by_institution": []any{map[string]any{"institution_name": "Banco Mock", "currency": "BRL", "net": float64(187065)}},
+			"by_institution": []any{map[string]any{"institution_name": "Banco Mock", "currency": "BRL", "net": json.Number("187065")}},
 			"by_kind": []any{
-				map[string]any{"kind": "etf", "currency": "BRL", "net": float64(31475)},
-				map[string]any{"kind": "fixed_income", "currency": "BRL", "net": float64(104210)},
-				map[string]any{"kind": "mutual_fund", "currency": "BRL", "net": float64(51380)},
+				map[string]any{"kind": "etf", "currency": "BRL", "net": json.Number("31475")},
+				map[string]any{"kind": "fixed_income", "currency": "BRL", "net": json.Number("104210")},
+				map[string]any{"kind": "mutual_fund", "currency": "BRL", "net": json.Number("51380")},
 			},
-			"by_currency": []any{map[string]any{"currency": "BRL", "net": float64(187065)}},
+			"by_currency": []any{map[string]any{"currency": "BRL", "net": json.Number("187065")}},
 		}
 		if diff := cmp.Diff(wantTotals, field(body, "totals")); diff != "" {
 			t.Errorf("totals mismatch (-want +got):\n%s", diff)
