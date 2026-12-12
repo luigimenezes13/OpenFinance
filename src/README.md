@@ -36,6 +36,7 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `OPENFINANCE_PROVIDER` | sim | `mock` ou `pluggy`. Não tem valor padrão, para o mock nunca passar por dinheiro de verdade. Os alvos do `make` passam `mock`. O mesmo provedor lê as contas e os investimentos |
 | `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` | com `pluggy` | Exporte no shell, nunca em arquivo |
 | `PLUGGY_BASE_URL` | não | Padrão `https://api.pluggy.ai` |
+| `BENCHMARK_BASE_URL` | não | API do Banco Central de onde vem o CDI com `pluggy`. Padrão `https://api.bcb.gov.br` |
 | `CORS_ALLOWED_ORIGINS` | não | Lista separada por vírgula. Vazia, nenhum cabeçalho CORS |
 | `HTTP_ADDR` | não | Padrão `:8080` |
 
@@ -49,10 +50,10 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `internal/ledger` | Conta, categoria, transação e importação: a regra e o SQL |
 | `internal/user` | Usuário, entrada e verificação do token |
 | `internal/pluggy` | Cliente da Pluggy. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider` |
-| `internal/mockbank` | Provedor falso. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider` |
-| `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o port `institution.Provider` e os valores comuns (`Money`, `TypedID`). Não importa nada de fora dele |
-| `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar e consolidar. Só orquestra |
-| `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`), eventos no log (`eventlog`) e a versão em memória dos testes (`memory`) |
+| `internal/mockbank` | Provedor falso. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider`. O `CDI` dele é fixo e não sai da máquina |
+| `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o retorno ponderado pelo tempo (`performance`), o índice de referência e o port dele (`benchmark`), o port `institution.Provider` e os valores comuns (`Money`, `Rate`, `TypedID`). Não importa nada de fora dele |
+| `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar, consolidar e medir o desempenho (`measureperformance`). Só orquestra |
+| `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`, que também guarda as taxas do índice), o CDI do Banco Central (`centralbank`), eventos no log (`eventlog`) e a versão em memória dos testes (`memory`) |
 | `internal/postgres` | Pool, migrations e o banco descartável dos testes |
 
 ## Regras que valem em todo o código
@@ -85,6 +86,7 @@ Todas as rotas `/v1` exigem `Authorization: Bearer <token>`.
 | POST, GET | `/v1/portfolio/connections` | Conectar uma instituição (`item_id`), listar conexões |
 | POST | `/v1/portfolio/connections/{id}/synchronizations` | Sincronizar a conexão agora |
 | GET | `/v1/portfolio/holdings` | Carteira consolidada: posições e totais por instituição, por classe e por moeda |
+| GET | `/v1/portfolio/performance` | Retorno da carteira em reais contra o CDI (`from`, `to`, no formato `AAAA-MM-DD`) |
 
 ## Carteira de investimentos
 
@@ -95,6 +97,18 @@ O `internal/portfolio` é o único contexto em camadas, como pede o plano do ges
 - **A foto da posição** guarda bruto, líquido e impostos de um dia. Os totais da carteira somam o líquido, e nunca somam moedas diferentes.
 - **Os eventos** (`InstitutionConnected`, `PositionRecorded`, `MovementRegistered`) vão para o log depois de gravados, sem valores em dinheiro.
 - Nada aqui compra, vende, move dinheiro, cobra ou promete retorno.
+
+### Retorno contra o CDI
+
+`GET /v1/portfolio/performance` mede o retorno ponderado pelo tempo das posições em reais, e por isso **só existe a partir da primeira sincronização**: antes dela, a resposta é 404 `portfolio_not_tracked`. Sem `to`, o período termina hoje (UTC); sem `from`, começa no primeiro dia acompanhado.
+
+1. Em cada dia com foto, a carteira vale a soma da última foto de cada posição. Aporte e resgate (inclusive a posição que surge, ou zera sem resgate registrado) são fluxos, e não rendimento.
+2. Cada trecho entre duas fotos cresce `(valor final − fluxos) / valor inicial`, e o índice da carteira é o produto desses crescimentos, começando em 1. Trecho que começa em zero fica de fora.
+3. O CDI recebe o mesmo dinheiro nos mesmos dias, rendendo o produto de `(1 + taxa diária)` entre as fotos. O ganho dele é arredondado para o centavo, metade para o par, uma vez só no fim.
+4. O excesso é o ganho da carteira menos o do CDI, e o retorno menos o retorno do CDI. `rates_until` diz o último dia com taxa publicada.
+5. Posição em outra moeda fica de fora e é contada em `holdings_left_out`. Nada é projetado: só entram fotos e taxas que já existem.
+
+Com `mock`, o CDI é fixo em 0,050788% por dia útil e nunca vai à internet. Com `pluggy`, o CDI é a série 12 do SGS do Banco Central, guardada na tabela `benchmark_rates`: o banco só é consultado pelos dias que ainda não estão lá. Se ele não responde, a rota devolve 502 `benchmark_unavailable`.
 
 ### Investimentos pela Pluggy
 
@@ -149,4 +163,4 @@ Para gravar de novo, suba o binário antigo como o job faz, num banco descartáv
 
 ## Migrations
 
-São arquivos SQL numerados em `internal/postgres/migrations/`, dentro do binário. Cada um roda uma vez, numa transação. Para criar a próxima, acrescente `0002_<nome>.sql`. A `0001` usa `IF NOT EXISTS` só porque também roda em banco que o `deprecated/` criou. As seguintes não precisam.
+São arquivos SQL numerados em `internal/postgres/migrations/`, dentro do binário. Cada um roda uma vez, numa transação. Para criar a próxima, acrescente o número seguinte, como `0004_<nome>.sql`. A `0001` usa `IF NOT EXISTS` só porque também roda em banco que o `deprecated/` criou. As seguintes não precisam.
