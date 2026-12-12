@@ -54,14 +54,10 @@ type portfolioClient struct {
 	db  *sql.DB
 }
 
-func startPortfolio(t *testing.T, available bool) portfolioClient {
+func startPortfolio(t *testing.T) portfolioClient {
 	t.Helper()
 	db := postgrestest.New(t)
-	var portfolio *Portfolio
-	if available {
-		portfolio = newPortfolio(db)
-	}
-	s := NewServer(ledger.NewStore(db), user.NewStore(db, emailVerifier), mockbank.Bank{}, portfolio, db.PingContext, slog.New(slog.DiscardHandler))
+	s := NewServer(ledger.NewStore(db), user.NewStore(db, emailVerifier), mockbank.Bank{}, newPortfolio(db), db.PingContext, slog.New(slog.DiscardHandler))
 	srv := httptest.NewServer(s.Handler(nil))
 	t.Cleanup(srv.Close)
 	return portfolioClient{t, srv.URL, db}
@@ -120,7 +116,7 @@ func errorCode(body any) any {
 }
 
 func TestPortfolioConnections(t *testing.T) {
-	c := startPortfolio(t, true)
+	c := startPortfolio(t)
 	id := c.connect("ana", "item-ana")
 
 	t.Run("should answer the new connection", func(t *testing.T) {
@@ -170,7 +166,7 @@ func TestPortfolioConnections(t *testing.T) {
 }
 
 func TestPortfolioSynchronization(t *testing.T) {
-	c := startPortfolio(t, true)
+	c := startPortfolio(t)
 	id := c.connect("ana", "item-ana")
 
 	for _, round := range []string{"first", "second"} {
@@ -220,27 +216,4 @@ func TestPortfolioSynchronization(t *testing.T) {
 			t.Errorf("GET holdings as bia = %d %v, want no holdings", status, body)
 		}
 	})
-}
-
-func TestPortfolioUnavailable(t *testing.T) {
-	c := startPortfolio(t, false)
-	routes := []struct {
-		name   string
-		method string
-		path   string
-		body   string
-	}{
-		{"should refuse to connect without an investment provider", "POST", "/v1/portfolio/connections", `{"item_id":"item"}`},
-		{"should refuse to list without an investment provider", "GET", "/v1/portfolio/connections", ""},
-		{"should refuse to synchronize without an investment provider", "POST", "/v1/portfolio/connections/" + uuid.NewString() + "/synchronizations", ""},
-		{"should refuse to consolidate without an investment provider", "GET", "/v1/portfolio/holdings", ""},
-	}
-	for _, tt := range routes {
-		t.Run(tt.name, func(t *testing.T) {
-			status, body := c.send("ana", tt.method, tt.path, tt.body)
-			if status != http.StatusNotImplemented || errorCode(body) != "investments_unavailable" {
-				t.Errorf("%s %s = %d %v, want 501 investments_unavailable", tt.method, tt.path, status, body)
-			}
-		})
-	}
 }

@@ -57,27 +57,30 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), newProvider(c), newPortfolio(c, db, log), db.PingContext, log)
+	selected := providersOf[c.provider](c)
+	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected.investments, db, log), db.PingContext, log)
 	return serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
 }
 
-func newProvider(c config) ledger.Provider {
-	if c.provider == "mock" {
-		return mockbank.Bank{}
-	}
-	return pluggy.New(c.pluggyBaseURL, c.pluggyClientID, c.pluggyClientSecret)
+// providers are what one provider reads: bank accounts and investments.
+type providers struct {
+	ledger      ledger.Provider
+	investments institution.Provider
 }
 
-// investmentProviders are the providers that read investments. Pluggy is not
-// one yet, so with it the portfolio routes answer that investments are
-// unavailable, and never show the mock.
-var investmentProviders = map[string]institution.Provider{"mock": mockbank.Investments{}}
+var providersOf = map[string]func(config) providers{
+	"mock":   func(config) providers { return providers{mockbank.Bank{}, mockbank.Investments{}} },
+	"pluggy": pluggyProviders,
+}
 
-func newPortfolio(c config, db *sql.DB, log *slog.Logger) *api.Portfolio {
-	provider, ok := investmentProviders[c.provider]
-	if !ok {
-		return nil
-	}
+// pluggyProviders share one client, so the bank accounts and the investments
+// log in once and use the same key.
+func pluggyProviders(c config) providers {
+	client := pluggy.New(c.pluggyBaseURL, c.pluggyClientID, c.pluggyClientSecret)
+	return providers{client, pluggy.NewInvestments(client)}
+}
+
+func newPortfolio(provider institution.Provider, db *sql.DB, log *slog.Logger) *api.Portfolio {
 	connections := persistence.NewConnections(db)
 	holdings := persistence.NewHoldings(db)
 	dispatcher := eventlog.New(log)

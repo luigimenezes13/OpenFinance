@@ -62,7 +62,6 @@ var errorCodes = []struct {
 	{ledger.ErrAccountCurrency, http.StatusUnprocessableEntity, "currency_mismatch"},
 	{ledger.ErrExternalRef, http.StatusUnprocessableEntity, "invalid_external_ref"},
 
-	{ErrInvestmentsUnavailable, http.StatusNotImplemented, "investments_unavailable"},
 	{shared.ErrForbidden, http.StatusForbidden, "forbidden"},
 	{connection.ErrItemReference, http.StatusUnprocessableEntity, "invalid_item_id"},
 	{connection.ErrNotFound, http.StatusNotFound, "connection_not_found"},
