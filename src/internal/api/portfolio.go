@@ -9,6 +9,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureperformance"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/view"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
@@ -21,6 +22,7 @@ type Portfolio struct {
 	Lister       *listconnections.Lister
 	Synchronizer *synchronizeconnection.Synchronizer
 	Consolidator *consolidateportfolio.Consolidator
+	Measurer     *measureperformance.Measurer
 }
 
 type investorHandler func(w http.ResponseWriter, r *http.Request, investor shared.InvestorID) error
@@ -31,6 +33,7 @@ func (s *Server) portfolioRoutes(mux *http.ServeMux) {
 		"GET /v1/portfolio/connections":                        s.listPortfolioConnections,
 		"POST /v1/portfolio/connections/{id}/synchronizations": s.synchronizeConnection,
 		"GET /v1/portfolio/holdings":                           s.consolidatedPortfolio,
+		"GET /v1/portfolio/performance":                        s.portfolioPerformance,
 	}
 	for pattern, h := range routes {
 		mux.HandleFunc(pattern, s.auth(s.asInvestor(h)))

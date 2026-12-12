@@ -117,6 +117,20 @@ func TestMeasure(t *testing.T) {
 			t.Errorf("asked the benchmark for (-want +got):\n%s", diff)
 		}
 	})
+	t.Run("should end today in UTC, the zone of the days of the history", func(t *testing.T) {
+		recorded := &history{positions: []holding.RecordedPosition{position(december(1), 100000)}}
+		lateInSaoPaulo := func() time.Time {
+			return time.Date(2026, time.December, 11, 23, 30, 0, 0, time.FixedZone("BRT", -3*60*60))
+		}
+		measurer := measureperformance.New(recorded, &fixedBenchmark{}, lateInSaoPaulo)
+
+		if _, err := measurer.Measure(t.Context(), ana, measureperformance.Request{}); err != nil {
+			t.Fatalf("Measure() error = %v", err)
+		}
+		if diff := cmp.Diff([]shared.DateRange{shared.Until(december(12))}, recorded.read, dateRangeOptions); diff != "" {
+			t.Errorf("read the history for (-want +got):\n%s", diff)
+		}
+	})
 	t.Run("should read the history up to the requested end", func(t *testing.T) {
 		measurer, recorded, _ := newMeasurer()
 

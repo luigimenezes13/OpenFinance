@@ -23,7 +23,9 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureperformance"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres/postgrestest"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
@@ -33,7 +35,7 @@ func emailVerifier(_ context.Context, token string) (user.Identity, error) {
 	return user.Identity{Subject: "test:" + token, Email: token, EmailVerified: true}, nil
 }
 
-func newPortfolio(db *sql.DB) *Portfolio {
+func newPortfolio(db *sql.DB, cdi benchmark.Benchmark) *Portfolio {
 	connections := persistence.NewConnections(db)
 	holdings := persistence.NewHoldings(db)
 	dispatcher := eventlog.New(slog.New(slog.DiscardHandler))
@@ -45,6 +47,7 @@ func newPortfolio(db *sql.DB) *Portfolio {
 			Connections: connections, Holdings: holdings, Provider: provider, Dispatcher: dispatcher, Now: time.Now, NewID: uuid.New,
 		}),
 		Consolidator: consolidateportfolio.New(connections, holdings),
+		Measurer:     measureperformance.New(persistence.NewHistory(db), cdi, time.Now),
 	}
 }
 
@@ -56,8 +59,13 @@ type portfolioClient struct {
 
 func startPortfolio(t *testing.T) portfolioClient {
 	t.Helper()
+	return startPortfolioWith(t, mockbank.CDI{})
+}
+
+func startPortfolioWith(t *testing.T, cdi benchmark.Benchmark) portfolioClient {
+	t.Helper()
 	db := postgrestest.New(t)
-	s := NewServer(ledger.NewStore(db), user.NewStore(db, emailVerifier), mockbank.Bank{}, newPortfolio(db), db.PingContext, slog.New(slog.DiscardHandler))
+	s := NewServer(ledger.NewStore(db), user.NewStore(db, emailVerifier), mockbank.Bank{}, newPortfolio(db, cdi), db.PingContext, slog.New(slog.DiscardHandler))
 	srv := httptest.NewServer(s.Handler(nil))
 	t.Cleanup(srv.Close)
 	return portfolioClient{t, srv.URL, db}
