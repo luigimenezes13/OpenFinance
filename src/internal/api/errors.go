@@ -5,9 +5,11 @@ import (
 	"net/http"
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/performance"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
@@ -71,6 +73,9 @@ var errorCodes = []struct {
 	{institution.ErrItemNotFound, http.StatusUnprocessableEntity, "item_not_found"},
 	{institution.ErrConsentExpired, http.StatusConflict, "consent_expired"},
 	{institution.ErrProviderUnavailable, http.StatusBadGateway, "provider_unavailable"},
+	{shared.ErrDateRange, http.StatusUnprocessableEntity, "invalid_period"},
+	{performance.ErrNotTracked, http.StatusNotFound, "portfolio_not_tracked"},
+	{benchmark.ErrUnavailable, http.StatusBadGateway, "benchmark_unavailable"},
 }
 
 // fail answers the request with err. An unexpected error goes to the log, and

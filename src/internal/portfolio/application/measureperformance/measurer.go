@@ -23,14 +23,15 @@ func New(history holding.History, benchmark benchmark.Benchmark, now func() time
 	return &Measurer{history: history, benchmark: benchmark, now: now}
 }
 
-// Request has a zero From or To for a day the investor did not give.
+// Request has a zero From or To for a day the investor did not give. Without
+// an end, the period ends today in UTC, the zone of the days of the history.
 type Request struct {
 	From shared.Date
 	To   shared.Date
 }
 
 func (m *Measurer) Measure(ctx context.Context, investor shared.InvestorID, request Request) (view.Performance, error) {
-	requested, err := performance.Requested(request.From, request.To, shared.DateOf(m.now()))
+	requested, err := performance.Requested(request.From, request.To, shared.DateOf(m.now().UTC()))
 	if err != nil {
 		return view.Performance{}, err
 	}
