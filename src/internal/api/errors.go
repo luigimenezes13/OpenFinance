@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/luigimenezes13/OpenFinance/src/internal/agents/domain/suggestion"
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
@@ -86,6 +87,12 @@ var errorCodes = []struct {
 	{profile.ErrAnswer, http.StatusUnprocessableEntity, "invalid_investor_profile_answer"},
 	{profile.ErrNotAssessed, http.StatusNotFound, "investor_profile_not_found"},
 	{profile.ErrExpired, http.StatusUnprocessableEntity, "investor_profile_expired"},
+
+	{suggestion.ErrNotFound, http.StatusNotFound, "suggestion_not_found"},
+	{suggestion.ErrNotRecipient, http.StatusNotFound, "suggestion_not_found"},
+	{suggestion.ErrAlreadyAnswered, http.StatusConflict, "suggestion_already_answered"},
+	{suggestion.ErrExpired, http.StatusConflict, "suggestion_expired"},
+	{suggestion.ErrStatus, http.StatusUnprocessableEntity, "invalid_suggestion_status"},
 }
 
 // fail answers the request with err. An unexpected error goes to the log, and
