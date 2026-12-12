@@ -39,6 +39,9 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `BENCHMARK_BASE_URL` | não | API do Banco Central de onde vem o CDI com `pluggy`. Padrão `https://api.bcb.gov.br` |
 | `PERFORMANCE_FEE_CHARGING` | não | Só aceita `off`, que é o padrão. `on` faz a API recusar a subida: a cobrança da taxa sobre o ganho não existe, e não se liga por variável |
 | `ALLOCATION_SUGGESTION` | não | `off` (o padrão, também quando vazia) ou `on`. Liga o perfil de investidor, a comparação da carteira com a alocação de referência e o agente `allocation-reviewer`, de recomendação. Qualquer outro valor faz a API recusar a subida. Veja o aviso em [Perfil de investidor e desvio da alocação](#perfil-de-investidor-e-desvio-da-alocação-desligado-por-padrão) |
+| `AGENT_REASONING` | não | `rules` (o padrão, também quando vazia) ou `llm`, que deixa um modelo redigir o texto das sugestões de organização. Qualquer outro valor faz a API recusar a subida. Veja [O modelo de linguagem](#o-modelo-de-linguagem-desligado-por-padrão) |
+| `OPENROUTER_API_KEY` | com `llm` | Exporte no shell, nunca em arquivo. Nunca aparece em log nem em erro |
+| `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODEL`, `OPENROUTER_CALL_LIMIT`, `OPENROUTER_BASE_URL` | não | Só lidas com `llm`. Padrões em [O modelo de linguagem](#o-modelo-de-linguagem-desligado-por-padrão) |
 | `CORS_ALLOWED_ORIGINS` | não | Lista separada por vírgula. Vazia, nenhum cabeçalho CORS |
 | `HTTP_ADDR` | não | Padrão `:8080` |
 
@@ -59,7 +62,8 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `internal/agents/domain` | Os agentes: a `Suggestion` (aggregate, com um tipo por situação), o registro de cada agente e o `Roster` (`agent`), o port de leitura do desempenho (`performance`), o port de leitura do desvio da alocação por classe de ativo (`drift`), o id do usuário (`user`) e o port `events.UnitOfWork`. Não importa a carteira |
 | `internal/agents/application` | Um pacote por caso de uso: sugerir (`suggestaction`), aceitar (`acceptsuggestion`), recusar (`declinesuggestion`), vencer (`expiresuggestions`) e listar (`listsuggestions`). Só orquestra |
 | `internal/agents/reasoning/rules` | Os agentes que raciocinam por regra fixa e o `Catalog` com todos eles |
-| `internal/agents/adapter` | Postgres (`persistence`), memória dos testes (`memory`), o assinante do outbox (`subscriber`), o mapper de cada evento (`eventmapper`) e a camada que lê o desempenho e o desvio da alocação da carteira (`portfolio`), único pacote dos agentes que importa a carteira |
+| `internal/agents/reasoning/worded` | O decorador que pede ao port `agent.Wording` o texto das propostas de organização e volta ao texto da regra em qualquer falha |
+| `internal/agents/adapter` | Postgres (`persistence`), memória dos testes (`memory`), o assinante do outbox (`subscriber`), o mapper de cada evento (`eventmapper`), o cliente do OpenRouter que redige o texto (`openrouter`) e a camada que lê o desempenho e o desvio da alocação da carteira (`portfolio`), único pacote dos agentes que importa a carteira |
 | `internal/outbox` | O outbox genérico: envelope, mappers, assinantes, o escritor que grava na transação e a fila River que entrega. Não sabe nada da carteira |
 | `internal/postgres` | Pool, migrations e o banco descartável dos testes |
 
@@ -241,7 +245,44 @@ O `allocation-reviewer` compara a carteira de hoje, por classe de ativo, com a a
 
 Ele não propõe nada, e não dá erro, quando a carteira não pode ser comparada: sem perfil, com o perfil vencido, ou sem posição em reais. Também não propõe nada se todas as classes estão dentro do limite. O texto fala só de classes de ativo e do perfil: nunca cita um ativo ou produto, nunca fala em comprar ou vender e nunca projeta retorno.
 
-O raciocínio de cada agente é uma regra fixa atrás do port `agent.Reasoning`. Um modelo de linguagem pode entrar depois atrás do mesmo port, sem mudar o domínio.
+O raciocínio de cada agente é uma regra fixa atrás do port `agent.Reasoning`. Com `AGENT_REASONING=llm`, um modelo de linguagem redige o texto das sugestões de organização, e a regra continua decidindo. Veja a seção seguinte.
+
+### O modelo de linguagem: desligado por padrão
+
+**A regra decide, o modelo redige.** A regra decide se há sugestão, qual a ação e quais os pontos conferidos. Com `AGENT_REASONING=llm`, o decorador de `internal/agents/reasoning/worded` envolve o raciocínio de cada agente: havendo proposta de natureza `organization`, ele pede ao port `agent.Wording` um texto novo para ela. A ação e os pontos conferidos nunca mudam. Proposta de `investment_advice` nunca vai ao modelo: o decorador nem envolve o raciocínio desses agentes.
+
+**O que sai da máquina.** Só os pontos conferidos, rótulo e valor, como "Retorno da carteira: 0,42%". Nenhum id, nome de ativo, instituição ou valor em reais. A chave do agente e a ação também não vão.
+
+**A guarda.** O texto do modelo só substitui o da regra se passar por `Rationale.Reworded`, no domínio (`internal/agents/domain/suggestion`):
+
+- não pode estar vazio;
+- tem no máximo 400 caracteres, num só parágrafo, sem quebra de linha;
+- não usa vocabulário de recomendação, sem diferença de maiúscula ou acento: comprar, vender, investir, resgatar, aplicar, recomendar, sugerir que você, deveria, você deve e as suas flexões (a tabela `recommendation`);
+- todo número que cita, como `0,42%` ou `01/11/2026`, é um dos valores dos pontos conferidos, com o mesmo sinal. Um número inventado, inclusive "30 dias" quando nenhum ponto diz 30, recusa o texto.
+
+**Volta ao texto da regra.** Se o modelo falha, demora, o limite de chamadas acabou ou a guarda recusa o texto, a sugestão nasce com o texto da regra, sem erro: o job não falha nem é tentado de novo por causa disso. O motivo vai para o log em `WARN`, com a chave do agente e a regra da guarda que falhou, sem o texto recusado.
+
+**O cliente.** `internal/agents/adapter/openrouter` chama `POST {OPENROUTER_BASE_URL}/chat/completions`, no formato da OpenAI, com `max_tokens` 300 e `temperature` 0.2, e lê `choices[0].message.content`. Cada chamada tem 15 segundos. Se o modelo padrão falha (erro de rede, status fora de 2xx, nenhuma escolha ou texto vazio), ele tenta o modelo reserva uma vez. O erro diz o modelo e o status, nunca a chave nem o corpo da resposta. O cliente não segue redirecionamento, para a chave não ir a outro host.
+
+**Custo.** O modelo padrão é gratuito, cada resposta tem no máximo 300 tokens e cada subida da API faz no máximo 20 chamadas (`OPENROUTER_CALL_LIMIT`). Toda tentativa conta, a do modelo reserva inclusive. Acabado o limite, o cliente não chama mais nada até a API subir de novo, e as sugestões seguem com o texto da regra.
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `AGENT_REASONING` | `rules` | `llm` liga a redação pelo modelo e exige `OPENROUTER_API_KEY`. Outro valor faz a API recusar a subida. Com `rules`, as variáveis abaixo são ignoradas e nenhum cliente é criado |
+| `OPENROUTER_API_KEY` | vazio | Só lida do ambiente. Nunca em arquivo versionado nem em log |
+| `OPENROUTER_MODEL` | `google/gemma-4-31b-it:free` | O modelo |
+| `OPENROUTER_FALLBACK_MODEL` | `mistralai/mistral-nemo` | Usado uma vez quando o padrão falha |
+| `OPENROUTER_CALL_LIMIT` | `20` | Chamadas por subida da API. Precisa ser um inteiro positivo |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Trocado nos testes, que não chamam a rede |
+
+Para rodar com o modelo, leia a chave no shell sem ecoar, para ela não ficar no histórico nem em arquivo, e suba a API:
+
+```sh
+read -rs OPENROUTER_API_KEY && export OPENROUTER_API_KEY
+AGENT_REASONING=llm make run-devauth
+```
+
+Os testes automatizados nunca chamam a rede: o cliente e o caminho pela fila falam com um `httptest.Server` no lugar do OpenRouter.
 
 ### Agente novo
 
