@@ -345,7 +345,7 @@ Raiz: `Suggestion`. Guarda o destinatário, o agente, a origem, a ação, o porq
   - uma sugestão aberta por agente e por destinatário para a mesma ação: o agente não repete o que ainda espera resposta;
   - só o destinatário responde, uma vez, e só enquanto a sugestão está `suggested` e dentro da validade;
   - o agente nunca responde nem expira por conta própria: a expiração é do relógio;
-  - sugestão de natureza `investment_advice` só nasce quando a `AdvicePolicy` permite. A única implementação é `AdviceDisabled`, que recusa sempre. É o mesmo molde da `ChargingDisabled` da taxa;
+  - sugestão de natureza `investment_advice` só nasce quando a `AdvicePolicy` permite. O padrão é `AdviceDisabled`, que recusa sempre. `AdviceToOperator` só é montada com `ALLOCATION_SUGGESTION` ligada, para uso do próprio operador;
   - a ação vem de uma lista fechada e nenhuma ação da lista é ordem, movimentação de dinheiro ou promessa de retorno. O porquê de um agente de organização não cita ativo para comprar ou vender.
 
 | Evento | Raiz | Quando |
@@ -364,7 +364,7 @@ Sugerir o que comprar, vender ou como alocar é consultoria de valores mobiliár
 | `organization` | Conectar uma conta, categorizar, reconciliar, alerta de orçamento, relato de retorno abaixo do CDI | Ligada. Diz o que aconteceu e convida a olhar. Nunca diz o que comprar |
 | `investment_advice` | Rebalancear por classe, reduzir ou aumentar exposição | Atrás de `ALLOCATION_SUGGESTION`, desligada |
 
-São duas travas para a consultoria. Com a chave desligada, o agente não é registrado e não assina a fila. E o domínio recusa criar a sugestão, com a `AdviceDisabled`.
+São duas travas para a consultoria. Com a chave desligada, o agente não entra na escala e nem consulta o desvio. E o domínio recusa criar a sugestão, com a `AdviceDisabled`. A chave escolhe as duas coisas juntas.
 
 O relato de retorno abaixo do CDI é organização enquanto for um relato: "nos últimos 30 dias a carteira rendeu X e o CDI rendeu Y", com a ação de abrir o relatório. Ele não aponta a posição a trocar.
 
