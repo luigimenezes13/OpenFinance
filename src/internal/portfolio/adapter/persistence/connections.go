@@ -11,6 +11,7 @@ import (
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
+	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 )
 
 type Connections struct {
@@ -23,7 +24,7 @@ func NewConnections(db *sql.DB) *Connections {
 
 func (r *Connections) Add(ctx context.Context, c *connection.Connection) error {
 	m := c.Memento()
-	result, err := r.db.ExecContext(ctx, `
+	result, err := postgres.Using(ctx, r.db).ExecContext(ctx, `
 		INSERT INTO portfolio_connections (id, investor_id, provider, item_reference, institution_name, connected_at, last_synchronized_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (provider, item_reference) DO NOTHING`,
@@ -36,7 +37,7 @@ func (r *Connections) Add(ctx context.Context, c *connection.Connection) error {
 
 func (r *Connections) Save(ctx context.Context, c *connection.Connection) error {
 	m := c.Memento()
-	_, err := r.db.ExecContext(ctx, `
+	_, err := postgres.Using(ctx, r.db).ExecContext(ctx, `
 		UPDATE portfolio_connections SET last_synchronized_at = GREATEST(last_synchronized_at, $2)
 		WHERE id = $1`, m.ID.UUID(), nullTime(m.LastSynchronizedAt))
 	if err != nil {
@@ -50,7 +51,7 @@ const selectConnection = `
 	FROM portfolio_connections `
 
 func (r *Connections) ByID(ctx context.Context, id connection.ID) (*connection.Connection, error) {
-	found, err := scanConnection(r.db.QueryRowContext(ctx, selectConnection+`WHERE id = $1`, id.UUID()).Scan)
+	found, err := scanConnection(postgres.Using(ctx, r.db).QueryRowContext(ctx, selectConnection+`WHERE id = $1`, id.UUID()).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, connection.ErrNotFound
 	}
@@ -61,7 +62,7 @@ func (r *Connections) ByID(ctx context.Context, id connection.ID) (*connection.C
 }
 
 func (r *Connections) ByInvestor(ctx context.Context, investor shared.InvestorID) (connection.Connections, error) {
-	rows, err := r.db.QueryContext(ctx, selectConnection+`WHERE investor_id = $1 ORDER BY connected_at, id`, investor.UUID())
+	rows, err := postgres.Using(ctx, r.db).QueryContext(ctx, selectConnection+`WHERE investor_id = $1 ORDER BY connected_at, id`, investor.UUID())
 	if err != nil {
 		return connection.Connections{}, fmt.Errorf("select connections: %w", err)
 	}
