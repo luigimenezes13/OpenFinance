@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -133,6 +134,60 @@ func TestAgent(t *testing.T) {
 
 		if err != nil || s.Memento().Nature != suggestion.InvestmentAdvice {
 			t.Errorf("Suggest() = %v, %v, want an investment advice suggestion", s, err)
+		}
+	})
+}
+
+func TestAgentDecoratedBy(t *testing.T) {
+	t.Run("should hand its key, its nature and its reasoning to the decorator and reason through what it returns", func(t *testing.T) {
+		inner := &reasoning{proposal: proposal, proposes: true}
+		silent := &reasoning{}
+		watcher := agent.New(must(suggestion.NewAgentKey("benchmark-watcher")), suggestion.Organization, inner, "PositionRecorded")
+		var handed []string
+
+		decorated := watcher.DecoratedBy(func(key suggestion.AgentKey, nature suggestion.Nature, wrapped agent.Reasoning) agent.Reasoning {
+			handed = append(handed, key.String(), nature.Code(), fmt.Sprint(wrapped == agent.Reasoning(inner)))
+			return silent
+		})
+		_, proposed, err := decorated.Consider(t.Context(), fact)
+
+		if diff := cmp.Diff([]string{"benchmark-watcher", "organization", "true"}, handed); diff != "" {
+			t.Errorf("handed mismatch (-want +got):\n%s", diff)
+		}
+		if err != nil || proposed || len(silent.considered) != 1 || len(inner.considered) != 0 {
+			t.Errorf("Consider() = %v, %v, want the decorated reasoning asked instead of the inner one", proposed, err)
+		}
+		if decorated.Key() != watcher.Key() || !decorated.ReactsTo("PositionRecorded") {
+			t.Errorf("DecoratedBy() changed the registration: %+v", decorated)
+		}
+	})
+}
+
+func TestProposal(t *testing.T) {
+	t.Run("should hand out the checked points of its rationale", func(t *testing.T) {
+		points := []suggestion.CheckedPoint{must(suggestion.NewCheckedPoint("Retorno da carteira", "0,42%"))}
+		checked := agent.Propose(suggestion.ReviewPerformanceReport, must(suggestion.NewRationale("Texto da regra.", points...)))
+
+		var got []suggestion.CheckedPoint
+		checked.CheckedPoints().Each(func(point suggestion.CheckedPoint) { got = append(got, point) })
+
+		if diff := cmp.Diff(points, got, cmp.AllowUnexported(suggestion.CheckedPoint{})); diff != "" {
+			t.Errorf("CheckedPoints() mismatch (-want +got):\n%s", diff)
+		}
+	})
+	t.Run("should keep its action and its checked points when reworded", func(t *testing.T) {
+		checked := agent.Propose(suggestion.ReviewPerformanceReport, must(suggestion.NewRationale("Texto da regra.", must(suggestion.NewCheckedPoint("Retorno da carteira", "0,42%")))))
+
+		got, err := checked.Reworded("A carteira rendeu 0,42% no período.")
+
+		if err != nil || got.Action() != suggestion.ReviewPerformanceReport || got.Rationale().Text() != "A carteira rendeu 0,42% no período." ||
+			!cmp.Equal(got.CheckedPoints(), checked.CheckedPoints(), proposalTypes, cmp.AllowUnexported(suggestion.CheckedPoint{})) {
+			t.Errorf("Reworded() = %+v, %v, want the same proposal with the new text", got, err)
+		}
+	})
+	t.Run("should refuse a text the guard refuses", func(t *testing.T) {
+		if _, err := proposal.Reworded("Venda a posição."); !errors.Is(err, suggestion.ErrWordingRecommends) {
+			t.Errorf("Reworded() error = %v, want %v", err, suggestion.ErrWordingRecommends)
 		}
 	})
 }
