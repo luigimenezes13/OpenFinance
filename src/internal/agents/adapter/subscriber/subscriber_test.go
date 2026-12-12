@@ -69,6 +69,10 @@ func positionRecorded() outbox.Envelope {
 	return envelope("PositionRecorded", 1, map[string]string{"holding_id": holding.String(), "investor_id": investor.String(), "as_of": "2026-12-01"})
 }
 
+func investorProfileAssessed(version int) outbox.Envelope {
+	return envelope("InvestorProfileAssessed", version, map[string]string{"investor_id": investor.String(), "risk_profile": "moderate", "valid_until": "2028-12-01"})
+}
+
 func TestSubscriber(t *testing.T) {
 	t.Run("should subscribe as agents to every event some agent reacts to", func(t *testing.T) {
 		roster := agent.NewRoster(agent.AllowNatures(suggestion.Organization),
@@ -114,6 +118,25 @@ func TestSubscriber(t *testing.T) {
 			t.Errorf("fact = %+v", fact)
 		}
 	})
+	t.Run("should translate an assessed investor profile into a fact about the investor", func(t *testing.T) {
+		reviewing := &reasoning{proposes: true}
+		roster := agent.NewRoster(agent.AllowNatures(suggestion.Organization), agentOf("allocation-reviewer", reviewing, "InvestorProfileAssessed"))
+		made := &suggester{}
+		delivered := investorProfileAssessed(1)
+
+		if err := subscriber.New(roster, made).Receive(t.Context(), delivered); err != nil {
+			t.Fatalf("Receive() error = %v", err)
+		}
+
+		want := []suggested{{agent: "allocation-reviewer", eventID: delivered.ID, investor: investor}}
+		if diff := cmp.Diff(want, made.made, cmp.AllowUnexported(suggested{})); diff != "" {
+			t.Errorf("suggestions mismatch (-want +got):\n%s", diff)
+		}
+		riskProfile, _ := reviewing.seen[0].Data().Value("risk_profile")
+		if reviewing.seen[0].EventName() != "InvestorProfileAssessed" || riskProfile != "moderate" {
+			t.Errorf("fact = %+v", reviewing.seen[0])
+		}
+	})
 	errBroken := errors.New("broken")
 	tests := []struct {
 		name      string
@@ -123,6 +146,7 @@ func TestSubscriber(t *testing.T) {
 		want      error
 	}{
 		{"should refuse a payload version it does not know", envelope("PositionRecorded", 2, map[string]string{"investor_id": investor.String()}), &reasoning{}, &suggester{}, subscriber.ErrUnknownPayload},
+		{"should refuse a version of the assessed profile it does not know", investorProfileAssessed(2), &reasoning{}, &suggester{}, subscriber.ErrUnknownPayload},
 		{"should refuse an event it does not know", envelope("HoldingClosed", 1, map[string]string{"investor_id": investor.String()}), &reasoning{}, &suggester{}, subscriber.ErrUnknownPayload},
 		{"should refuse a payload without the investor", envelope("PositionRecorded", 1, map[string]string{"holding_id": holding.String()}), &reasoning{}, &suggester{}, subscriber.ErrPayload},
 		{"should refuse a payload that is not flat text", envelope("PositionRecorded", 1, map[string]int{"investor_id": 1}), &reasoning{}, &suggester{}, subscriber.ErrPayload},

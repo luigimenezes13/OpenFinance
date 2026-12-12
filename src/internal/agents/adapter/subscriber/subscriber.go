@@ -37,7 +37,8 @@ type payloadKey struct {
 // translations knows, per event and payload version, the field that names
 // the user the event concerns. A new event or version is a new entry.
 var translations = map[payloadKey]string{
-	{name: "PositionRecorded", version: 1}: "investor_id",
+	{name: "PositionRecorded", version: 1}:        "investor_id",
+	{name: "InvestorProfileAssessed", version: 1}: "investor_id",
 }
 
 // New subscribes the roster to every event some agent of it reacts to.
