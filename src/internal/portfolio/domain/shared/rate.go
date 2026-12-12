@@ -16,6 +16,7 @@ const ratePlaces = 8
 
 var (
 	zeroRatio  = new(big.Rat)
+	oneRatio   = big.NewRat(1, 1)
 	onePercent = big.NewRat(1, 100)
 	rateScale  = new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(ratePlaces), nil))
 )
@@ -27,6 +28,8 @@ type Rate struct {
 }
 
 func ZeroRate() Rate { return Rate{ratio: zeroRatio} }
+
+func OneRate() Rate { return Rate{ratio: oneRatio} }
 
 func NewRate(numerator, denominator int64) (Rate, error) {
 	if denominator == 0 {
