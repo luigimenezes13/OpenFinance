@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/luigimenezes13/OpenFinance/src/internal/agents/adapter/openrouter"
 )
 
 // env returns a getenv that reads the base variables with changes applied.
@@ -36,6 +38,7 @@ func TestLoadConfig(t *testing.T) {
 				pluggyBaseURL:        "https://api.pluggy.ai",
 				benchmarkBaseURL:     "https://api.bcb.gov.br",
 				allocationSuggestion: "off",
+				reasoning:            agentReasoningConfig{name: "rules"},
 			},
 		},
 		{
@@ -61,6 +64,7 @@ func TestLoadConfig(t *testing.T) {
 				pluggyBaseURL:        "http://127.0.0.1:9999",
 				benchmarkBaseURL:     "http://127.0.0.1:9998",
 				allocationSuggestion: "on",
+				reasoning:            agentReasoningConfig{name: "rules"},
 			},
 		},
 	}
@@ -70,7 +74,7 @@ func TestLoadConfig(t *testing.T) {
 			if err != nil {
 				t.Fatalf("loadConfig(%v) error = %v, want nil", tt.changes, err)
 			}
-			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(config{})); diff != "" {
+			if diff := cmp.Diff(tt.want, got, configTypes); diff != "" {
 				t.Errorf("loadConfig(%v) mismatch (-want +got):\n%s", tt.changes, diff)
 			}
 		})
@@ -184,6 +188,91 @@ func TestLoadConfigAllocationSuggestion(t *testing.T) {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("loadConfig(ALLOCATION_SUGGESTION=%q) error = %q, want it to say %q", value, err, want)
 				}
+			}
+		})
+	}
+}
+
+var configTypes = cmp.AllowUnexported(config{}, agentReasoningConfig{}, openRouterConfig{})
+
+const fakeKey = "sk-or-fake-key-for-tests"
+
+func TestLoadConfigAgentReasoning(t *testing.T) {
+	llmDefaults := agentReasoningConfig{name: "llm", openRouter: openRouterConfig{
+		settings: openrouter.Settings{
+			BaseURL:       "https://openrouter.ai/api/v1",
+			Key:           fakeKey,
+			Model:         "google/gemma-4-31b-it:free",
+			FallbackModel: "mistralai/mistral-nemo",
+		},
+		callLimit: 20,
+	}}
+	accepted := []struct {
+		name    string
+		changes map[string]string
+		want    agentReasoningConfig
+	}{
+		{"should reason by rules with no value", map[string]string{}, agentReasoningConfig{name: "rules"}},
+		{"should reason by rules with rules", map[string]string{"AGENT_REASONING": "rules"}, agentReasoningConfig{name: "rules"}},
+		{
+			"should ignore every OpenRouter variable with rules",
+			map[string]string{"AGENT_REASONING": "rules", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": "zero", "OPENROUTER_MODEL": "other"},
+			agentReasoningConfig{name: "rules"},
+		},
+		{"should fill in the OpenRouter defaults with llm", map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey}, llmDefaults},
+		{
+			"should read every OpenRouter variable with llm",
+			map[string]string{
+				"AGENT_REASONING":           "llm",
+				"OPENROUTER_API_KEY":        fakeKey,
+				"OPENROUTER_MODEL":          "meta-llama/llama-4:free",
+				"OPENROUTER_FALLBACK_MODEL": "qwen/qwen3",
+				"OPENROUTER_CALL_LIMIT":     "5",
+				"OPENROUTER_BASE_URL":       "http://127.0.0.1:9997",
+			},
+			agentReasoningConfig{name: "llm", openRouter: openRouterConfig{
+				settings:  openrouter.Settings{BaseURL: "http://127.0.0.1:9997", Key: fakeKey, Model: "meta-llama/llama-4:free", FallbackModel: "qwen/qwen3"},
+				callLimit: 5,
+			}},
+		},
+	}
+	for _, tt := range accepted {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := loadConfig(env(tt.changes))
+			if err != nil {
+				t.Fatalf("loadConfig() error = %v, want nil", err)
+			}
+			if diff := cmp.Diff(tt.want, got.reasoning, configTypes); diff != "" {
+				t.Errorf("reasoning mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+
+	refused := []struct {
+		name    string
+		changes map[string]string
+		want    []string
+	}{
+		{"should refuse llm without a key", map[string]string{"AGENT_REASONING": "llm"}, []string{"AGENT_REASONING=llm", "OPENROUTER_API_KEY"}},
+		{"should refuse a reasoning it does not know", map[string]string{"AGENT_REASONING": "model"}, []string{"AGENT_REASONING", "rules", "llm", `"model"`}},
+		{"should refuse a reasoning in another case", map[string]string{"AGENT_REASONING": "LLM"}, []string{"AGENT_REASONING", `"LLM"`}},
+		{"should refuse a call limit of zero", map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": "0"}, []string{"OPENROUTER_CALL_LIMIT", "positive integer", `"0"`}},
+		{"should refuse a negative call limit", map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": "-3"}, []string{"OPENROUTER_CALL_LIMIT", `"-3"`}},
+		{"should refuse a call limit that is no integer", map[string]string{"AGENT_REASONING": "llm", "OPENROUTER_API_KEY": fakeKey, "OPENROUTER_CALL_LIMIT": "twenty"}, []string{"OPENROUTER_CALL_LIMIT", `"twenty"`}},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := loadConfig(env(tt.changes))
+			if err == nil {
+				t.Fatalf("loadConfig(%v) error = nil, want an error", tt.changes)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("loadConfig(%v) error = %q, want it to say %q", tt.changes, err, want)
+				}
+			}
+			if strings.Contains(err.Error(), fakeKey) {
+				t.Errorf("loadConfig(%v) error = %q, want it without the key", tt.changes, err)
 			}
 		})
 	}

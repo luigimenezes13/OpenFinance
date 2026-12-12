@@ -20,6 +20,8 @@ type config struct {
 	benchmarkBaseURL string
 
 	allocationSuggestion string
+
+	reasoning agentReasoningConfig
 }
 
 // loadConfig reads the configuration through getenv. The provider has no
@@ -68,6 +70,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if _, known := allocationFeatures[c.allocationSuggestion]; !known {
 		return config{}, fmt.Errorf("ALLOCATION_SUGGESTION must be on or off, got %q", c.allocationSuggestion)
 	}
+	reasoning, err := loadAgentReasoning(getenv)
+	if err != nil {
+		return config{}, err
+	}
+	c.reasoning = reasoning
 	return c, nil
 }
 
