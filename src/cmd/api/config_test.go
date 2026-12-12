@@ -27,37 +27,40 @@ func TestLoadConfig(t *testing.T) {
 		want    config
 	}{
 		{
-			name: "defaults",
+			name: "should fill in the defaults",
 			want: config{
-				databaseURL:      "postgres://localhost/test",
-				googleClientID:   "client-id",
-				addr:             ":8080",
-				provider:         "mock",
-				pluggyBaseURL:    "https://api.pluggy.ai",
-				benchmarkBaseURL: "https://api.bcb.gov.br",
+				databaseURL:          "postgres://localhost/test",
+				googleClientID:       "client-id",
+				addr:                 ":8080",
+				provider:             "mock",
+				pluggyBaseURL:        "https://api.pluggy.ai",
+				benchmarkBaseURL:     "https://api.bcb.gov.br",
+				allocationSuggestion: "off",
 			},
 		},
 		{
-			name: "everything set",
+			name: "should read every variable",
 			changes: map[string]string{
-				"CORS_ALLOWED_ORIGINS": "https://app.example.com, http://localhost:3000,",
-				"HTTP_ADDR":            ":18080",
-				"OPENFINANCE_PROVIDER": "pluggy",
-				"PLUGGY_CLIENT_ID":     "id",
-				"PLUGGY_CLIENT_SECRET": "secret",
-				"PLUGGY_BASE_URL":      "http://127.0.0.1:9999",
-				"BENCHMARK_BASE_URL":   "http://127.0.0.1:9998",
+				"CORS_ALLOWED_ORIGINS":  "https://app.example.com, http://localhost:3000,",
+				"HTTP_ADDR":             ":18080",
+				"OPENFINANCE_PROVIDER":  "pluggy",
+				"PLUGGY_CLIENT_ID":      "id",
+				"PLUGGY_CLIENT_SECRET":  "secret",
+				"PLUGGY_BASE_URL":       "http://127.0.0.1:9999",
+				"BENCHMARK_BASE_URL":    "http://127.0.0.1:9998",
+				"ALLOCATION_SUGGESTION": "on",
 			},
 			want: config{
-				databaseURL:        "postgres://localhost/test",
-				googleClientID:     "client-id",
-				addr:               ":18080",
-				origins:            []string{"https://app.example.com", "http://localhost:3000"},
-				provider:           "pluggy",
-				pluggyClientID:     "id",
-				pluggyClientSecret: "secret",
-				pluggyBaseURL:      "http://127.0.0.1:9999",
-				benchmarkBaseURL:   "http://127.0.0.1:9998",
+				databaseURL:          "postgres://localhost/test",
+				googleClientID:       "client-id",
+				addr:                 ":18080",
+				origins:              []string{"https://app.example.com", "http://localhost:3000"},
+				provider:             "pluggy",
+				pluggyClientID:       "id",
+				pluggyClientSecret:   "secret",
+				pluggyBaseURL:        "http://127.0.0.1:9999",
+				benchmarkBaseURL:     "http://127.0.0.1:9998",
+				allocationSuggestion: "on",
 			},
 		},
 	}
@@ -80,17 +83,17 @@ func TestLoadConfigRefuses(t *testing.T) {
 		changes map[string]string
 		want    string
 	}{
-		{"no database", map[string]string{"DATABASE_URL": ""}, "DATABASE_URL"},
-		{"no Google client", map[string]string{"GOOGLE_CLIENT_ID": ""}, "GOOGLE_CLIENT_ID"},
-		{"no provider", map[string]string{"OPENFINANCE_PROVIDER": ""}, "OPENFINANCE_PROVIDER"},
-		{"unknown provider", map[string]string{"OPENFINANCE_PROVIDER": "Mock"}, "OPENFINANCE_PROVIDER"},
+		{"should refuse to start without a database", map[string]string{"DATABASE_URL": ""}, "DATABASE_URL"},
+		{"should refuse to start without a Google client", map[string]string{"GOOGLE_CLIENT_ID": ""}, "GOOGLE_CLIENT_ID"},
+		{"should refuse to start without a provider", map[string]string{"OPENFINANCE_PROVIDER": ""}, "OPENFINANCE_PROVIDER"},
+		{"should refuse a provider it does not know", map[string]string{"OPENFINANCE_PROVIDER": "Mock"}, "OPENFINANCE_PROVIDER"},
 		{
-			"pluggy without client id",
+			"should refuse pluggy without a client id",
 			map[string]string{"OPENFINANCE_PROVIDER": "pluggy", "PLUGGY_CLIENT_SECRET": "secret"},
 			"PLUGGY_CLIENT_ID",
 		},
 		{
-			"pluggy without client secret",
+			"should refuse pluggy without a client secret",
 			map[string]string{"OPENFINANCE_PROVIDER": "pluggy", "PLUGGY_CLIENT_ID": "id"},
 			"PLUGGY_CLIENT_SECRET",
 		},
@@ -146,6 +149,40 @@ func TestLoadConfigPerformanceFeeCharging(t *testing.T) {
 			for _, want := range tt.want {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("loadConfig(PERFORMANCE_FEE_CHARGING=%q) error = %q, want it to say %q", tt.value, err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadConfigAllocationSuggestion(t *testing.T) {
+	accepted := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"should leave the allocation off with no value", "", "off"},
+		{"should leave the allocation off with off", "off", "off"},
+		{"should turn the allocation on with on", "on", "on"},
+	}
+	for _, tt := range accepted {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := loadConfig(env(map[string]string{"ALLOCATION_SUGGESTION": tt.value}))
+			if err != nil || got.allocationSuggestion != tt.want {
+				t.Errorf("loadConfig(ALLOCATION_SUGGESTION=%q) = %q, %v, want %q", tt.value, got.allocationSuggestion, err, tt.want)
+			}
+		})
+	}
+
+	for _, value := range []string{"true", "ON", "1", "yes"} {
+		t.Run("should refuse to start with a value it does not know, such as "+value, func(t *testing.T) {
+			got, err := loadConfig(env(map[string]string{"ALLOCATION_SUGGESTION": value}))
+			if err == nil {
+				t.Fatalf("loadConfig(ALLOCATION_SUGGESTION=%q) = %+v, want an error", value, got)
+			}
+			for _, want := range []string{"ALLOCATION_SUGGESTION", "on", "off", `"` + value + `"`} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("loadConfig(ALLOCATION_SUGGESTION=%q) error = %q, want it to say %q", value, err, want)
 				}
 			}
 		})

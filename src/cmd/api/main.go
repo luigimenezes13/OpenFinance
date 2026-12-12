@@ -21,12 +21,15 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/centralbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessinvestorprofile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessperformancefee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listfeeassessments"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureallocationdrift"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureperformance"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/readinvestorprofile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
@@ -64,7 +67,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	selected := providersOf[c.provider](c, db)
-	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected, db, log), db.PingContext, log)
+	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected, c.allocationSuggestion, db, log), db.PingContext, log)
 	return serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
 }
 
@@ -93,7 +96,37 @@ func pluggyProviders(c config, db *sql.DB) providers {
 	return providers{client, pluggy.NewInvestments(client), cdi}
 }
 
-func newPortfolio(selected providers, db *sql.DB, log *slog.Logger) *api.Portfolio {
+// allocationFeatures serve the investor profile and the allocation drift, or
+// answer that they are off. Off is the default: serving them to anyone but
+// the operator depends on a legal opinion (Res. CVM 19, investment
+// consulting).
+var allocationFeatures = map[string]func(allocationDependencies) api.AllocationFeature{
+	"off": func(allocationDependencies) api.AllocationFeature { return api.AllocationOff{} },
+	"on":  allocationOn,
+}
+
+type allocationDependencies struct {
+	db          *sql.DB
+	connections *persistence.Connections
+	holdings    *persistence.Holdings
+	dispatcher  *eventlog.Dispatcher
+}
+
+func allocationOn(dependencies allocationDependencies) api.AllocationFeature {
+	profiles := persistence.NewInvestorProfiles(dependencies.db)
+	return api.AllocationOn{
+		Assessor: assessinvestorprofile.New(profiles, dependencies.dispatcher, time.Now),
+		Reader:   readinvestorprofile.New(profiles),
+		Measurer: measureallocationdrift.New(measureallocationdrift.Dependencies{
+			Profiles:    profiles,
+			Connections: dependencies.connections,
+			Holdings:    dependencies.holdings,
+			Now:         time.Now,
+		}),
+	}
+}
+
+func newPortfolio(selected providers, allocation string, db *sql.DB, log *slog.Logger) *api.Portfolio {
 	provider := selected.investments
 	connections := persistence.NewConnections(db)
 	holdings := persistence.NewHoldings(db)
@@ -123,7 +156,8 @@ func newPortfolio(selected providers, db *sql.DB, log *slog.Logger) *api.Portfol
 			Now:         time.Now,
 			NewID:       uuid.New,
 		}),
-		FeeLister: listfeeassessments.New(assessments, fee.ChargingDisabled{}),
+		FeeLister:  listfeeassessments.New(assessments, fee.ChargingDisabled{}),
+		Allocation: allocationFeatures[allocation](allocationDependencies{db, connections, holdings, dispatcher}),
 	}
 }
 
