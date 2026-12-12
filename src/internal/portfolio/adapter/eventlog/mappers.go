@@ -4,6 +4,7 @@ import (
 	"log/slog"
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared/events"
 )
@@ -53,5 +54,22 @@ func (MovementRegisteredMapper) Attributes(event events.Event) []slog.Attr {
 		slog.String("investor_id", registered.Investor().String()),
 		slog.String("reference", movement.Reference()),
 		slog.String("kind", movement.Kind().Code()),
+	}
+}
+
+// PerformanceFeeAssessedMapper leaves the amounts of the assessment out of the
+// log, and says that charging is disabled.
+type PerformanceFeeAssessedMapper struct{}
+
+func (PerformanceFeeAssessedMapper) Attributes(event events.Event) []slog.Attr {
+	assessed, ok := event.(fee.PerformanceFeeAssessed)
+	if !ok {
+		return nil
+	}
+	return []slog.Attr{
+		slog.String("assessment_id", assessed.Assessment().String()),
+		slog.String("investor_id", assessed.Investor().String()),
+		slog.String("semester", assessed.Semester().Code()),
+		slog.String("charging", assessed.Charging()),
 	}
 }
