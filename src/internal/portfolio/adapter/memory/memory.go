@@ -117,26 +117,40 @@ func stored(m holding.Memento) holding.Memento {
 	return m
 }
 
-// Dispatcher keeps the events it was given.
-type Dispatcher struct {
-	mutex      sync.Mutex
-	dispatched []events.Event
+// UnitOfWork runs the change and keeps its events only when the change
+// succeeds. It does not undo what the repositories in memory wrote.
+type UnitOfWork struct {
+	mutex     sync.Mutex
+	committed []events.Event
 }
 
-func (d *Dispatcher) Dispatch(_ context.Context, recorded []events.Event) {
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
-	d.dispatched = append(d.dispatched, recorded...)
+func (u *UnitOfWork) Run(ctx context.Context, change func(ctx context.Context, outbox events.Outbox) error) error {
+	pending := &pendingEvents{}
+	if err := change(ctx, pending); err != nil {
+		return err
+	}
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
+	u.committed = append(u.committed, pending.recorded...)
+	return nil
 }
 
-func (d *Dispatcher) Names() []string {
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
+func (u *UnitOfWork) Names() []string {
+	u.mutex.Lock()
+	defer u.mutex.Unlock()
 	var names []string
-	for _, e := range d.dispatched {
+	for _, e := range u.committed {
 		names = append(names, e.Name())
 	}
 	return names
+}
+
+type pendingEvents struct {
+	recorded []events.Event
+}
+
+func (p *pendingEvents) Record(recorded ...events.Event) {
+	p.recorded = append(p.recorded, recorded...)
 }
 
 type FeeAssessments struct {

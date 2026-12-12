@@ -34,9 +34,9 @@ func (c *clock) Now() time.Time { return c.now }
 
 func TestAssess(t *testing.T) {
 	profiles := &memory.InvestorProfiles{}
-	dispatcher := &memory.Dispatcher{}
+	unitOfWork := &memory.UnitOfWork{}
 	at := &clock{first}
-	assessor := assessinvestorprofile.New(profiles, dispatcher, at.Now)
+	assessor := assessinvestorprofile.New(profiles, unitOfWork, at.Now)
 
 	t.Run("should assess the profile from the answers, store it and publish that it was assessed", func(t *testing.T) {
 		got := must(assessor.Assess(t.Context(), ana, assessinvestorprofile.Answers{Objective: "growth", EmergencyReserve: "yes", Horizon: "over_5_years", Knowledge: "basic"}))
@@ -50,8 +50,8 @@ func TestAssess(t *testing.T) {
 		if stored := must(profiles.ByInvestor(t.Context(), ana)); stored.RiskProfile() != profile.Bold {
 			t.Errorf("stored risk profile = %s, want bold", stored.RiskProfile())
 		}
-		if diff := cmp.Diff([]string{"InvestorProfileAssessed"}, dispatcher.Names()); diff != "" {
-			t.Errorf("dispatched mismatch (-want +got):\n%s", diff)
+		if diff := cmp.Diff([]string{"InvestorProfileAssessed"}, unitOfWork.Names()); diff != "" {
+			t.Errorf("committed events mismatch (-want +got):\n%s", diff)
 		}
 	})
 	t.Run("should replace the profile when the investor answers again, and publish it again", func(t *testing.T) {
@@ -63,8 +63,8 @@ func TestAssess(t *testing.T) {
 		if stored := must(profiles.ByInvestor(t.Context(), ana)); stored.RiskProfile() != profile.Conservative {
 			t.Errorf("stored risk profile = %s, want the conservative that replaced it", stored.RiskProfile())
 		}
-		if diff := cmp.Diff([]string{"InvestorProfileAssessed", "InvestorProfileAssessed"}, dispatcher.Names()); diff != "" {
-			t.Errorf("dispatched mismatch (-want +got):\n%s", diff)
+		if diff := cmp.Diff([]string{"InvestorProfileAssessed", "InvestorProfileAssessed"}, unitOfWork.Names()); diff != "" {
+			t.Errorf("committed events mismatch (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -83,16 +83,16 @@ func TestAssessRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name+", storing and publishing nothing", func(t *testing.T) {
 			profiles := &memory.InvestorProfiles{}
-			dispatcher := &memory.Dispatcher{}
-			assessor := assessinvestorprofile.New(profiles, dispatcher, func() time.Time { return first })
+			unitOfWork := &memory.UnitOfWork{}
+			assessor := assessinvestorprofile.New(profiles, unitOfWork, func() time.Time { return first })
 			if _, err := assessor.Assess(t.Context(), ana, tt.answers); !errors.Is(err, profile.ErrAnswer) {
 				t.Errorf("Assess() error = %v, want ErrAnswer", err)
 			}
 			if _, err := profiles.ByInvestor(t.Context(), ana); !errors.Is(err, profile.ErrNotAssessed) {
 				t.Errorf("ByInvestor() error = %v, want nothing stored", err)
 			}
-			if got := dispatcher.Names(); len(got) != 0 {
-				t.Errorf("dispatched %v, want nothing", got)
+			if got := unitOfWork.Names(); len(got) != 0 {
+				t.Errorf("committed %v, want nothing", got)
 			}
 		})
 	}

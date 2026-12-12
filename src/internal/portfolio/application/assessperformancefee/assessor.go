@@ -27,7 +27,7 @@ type Dependencies struct {
 	Assessments fee.Repository
 	Schedule    fee.Schedule
 	Policy      fee.ChargingPolicy
-	Dispatcher  events.Dispatcher
+	UnitOfWork  events.UnitOfWork
 	Now         func() time.Time
 	NewID       func() uuid.UUID
 }
@@ -118,11 +118,21 @@ func (a *Assessor) assessOne(ctx context.Context, investor shared.InvestorID, pr
 	if err != nil {
 		return fee.Progress{}, err
 	}
-	if err := a.dependencies.Assessments.Add(ctx, assessment); err != nil {
+	err = a.dependencies.UnitOfWork.Run(ctx, func(ctx context.Context, outbox events.Outbox) error {
+		return a.add(ctx, outbox, assessment)
+	})
+	if err != nil {
 		return fee.Progress{}, err
 	}
-	a.dependencies.Dispatcher.Dispatch(ctx, assessment.RecordedEvents())
 	return assessment.Progress(), nil
+}
+
+func (a *Assessor) add(ctx context.Context, outbox events.Outbox, assessment *fee.Assessment) error {
+	if err := a.dependencies.Assessments.Add(ctx, assessment); err != nil {
+		return err
+	}
+	outbox.Record(assessment.RecordedEvents()...)
+	return nil
 }
 
 func (a *Assessor) list(ctx context.Context, investor shared.InvestorID) (view.FeeAssessments, error) {

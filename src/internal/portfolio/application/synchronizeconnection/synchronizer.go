@@ -20,7 +20,7 @@ type Dependencies struct {
 	Connections connection.Repository
 	Holdings    holding.Repository
 	Provider    institution.Provider
-	Dispatcher  events.Dispatcher
+	UnitOfWork  events.UnitOfWork
 	Now         func() time.Time
 	NewID       func() uuid.UUID
 }
@@ -49,19 +49,33 @@ func (s *Synchronizer) Synchronize(ctx context.Context, investor shared.Investor
 	if err != nil {
 		return Result{}, err
 	}
-	holdings, err := s.applied(ctx, investor, synchronized.ID(), statements)
+	err = s.dependencies.UnitOfWork.Run(ctx, func(ctx context.Context, outbox events.Outbox) error {
+		return s.save(ctx, outbox, investor, synchronized, statements)
+	})
 	if err != nil {
 		return Result{}, err
 	}
+	return Result{Connection: view.FromConnection(synchronized), Holdings: len(statements)}, nil
+}
+
+// save applies what the institution reported to the holdings it reads in the
+// transaction, after the provider was asked, so no call to it holds the
+// transaction open.
+func (s *Synchronizer) save(ctx context.Context, outbox events.Outbox, investor shared.InvestorID, synchronized *connection.Connection, statements []institution.Statement) error {
+	holdings, err := s.applied(ctx, investor, synchronized.ID(), statements)
+	if err != nil {
+		return err
+	}
 	if err := s.dependencies.Holdings.SaveAll(ctx, holdings); err != nil {
-		return Result{}, err
+		return err
 	}
 	synchronized.MarkSynchronized(s.dependencies.Now())
 	if err := s.dependencies.Connections.Save(ctx, synchronized); err != nil {
-		return Result{}, err
+		return err
 	}
-	s.dependencies.Dispatcher.Dispatch(ctx, holdings.RecordedEvents())
-	return Result{Connection: view.FromConnection(synchronized), Holdings: len(statements)}, nil
+	outbox.Record(holdings.RecordedEvents()...)
+	outbox.Record(synchronized.RecordedEvents()...)
+	return nil
 }
 
 func (s *Synchronizer) ownedConnection(ctx context.Context, investor shared.InvestorID, id connection.ID) (*connection.Connection, error) {

@@ -1,6 +1,7 @@
 package synchronizeconnection_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared/events"
 )
 
 var (
@@ -38,7 +40,7 @@ type fixture struct {
 	connections  *memory.Connections
 	holdings     *memory.Holdings
 	provider     *memory.Provider
-	dispatcher   *memory.Dispatcher
+	unitOfWork   *memory.UnitOfWork
 	synchronizer *synchronizeconnection.Synchronizer
 }
 
@@ -50,7 +52,7 @@ func newFixture(t *testing.T) fixture {
 		connections: &memory.Connections{},
 		holdings:    &memory.Holdings{},
 		provider:    &memory.Provider{Named: "mock", Reported: reportedHoldings(), ReportedMovement: reportedMovements()},
-		dispatcher:  &memory.Dispatcher{},
+		unitOfWork:  &memory.UnitOfWork{},
 	}
 	c, err := connection.Open(f.connection, f.investor, "mock", "item-1", "Banco Mock", connectedAt)
 	if err != nil {
@@ -63,7 +65,7 @@ func newFixture(t *testing.T) fixture {
 		Connections: f.connections,
 		Holdings:    f.holdings,
 		Provider:    f.provider,
-		Dispatcher:  f.dispatcher,
+		UnitOfWork:  f.unitOfWork,
 		Now:         func() time.Time { return now },
 		NewID:       uuid.New,
 	})
@@ -97,8 +99,8 @@ func TestSynchronize(t *testing.T) {
 			t.Errorf("Synchronize() = %+v, want 2 holdings synchronized at %v", result, now)
 		}
 		want := []string{"PositionRecorded", "MovementRegistered", "PositionRecorded", "MovementRegistered"}
-		if diff := cmp.Diff(want, f.dispatcher.Names()); diff != "" {
-			t.Errorf("dispatched events mismatch (-want +got):\n%s", diff)
+		if diff := cmp.Diff(want, f.unitOfWork.Names()); diff != "" {
+			t.Errorf("committed events mismatch (-want +got):\n%s", diff)
 		}
 		stored, _ := f.holdings.ByConnection(t.Context(), f.connection)
 		if got := stored.Active().Count(); got != 1 {
@@ -113,8 +115,8 @@ func TestSynchronize(t *testing.T) {
 			t.Fatalf("second Synchronize() error = %v", err)
 		}
 
-		if got := len(f.dispatcher.Names()); got != 4 {
-			t.Errorf("dispatched events = %v, want the 4 of the first synchronization", f.dispatcher.Names())
+		if got := len(f.unitOfWork.Names()); got != 4 {
+			t.Errorf("committed events = %v, want the 4 of the first synchronization", f.unitOfWork.Names())
 		}
 		stored, _ := f.holdings.ByConnection(t.Context(), f.connection)
 		if got := stored.Count(); got != 2 {
@@ -130,6 +132,37 @@ func TestSynchronize(t *testing.T) {
 		want := []time.Time{{}, {}, day, day}
 		if diff := cmp.Diff(want, f.provider.Since); diff != "" {
 			t.Errorf("since of each Movements call mismatch (-want +got):\n%s", diff)
+		}
+	})
+}
+
+// transactionSpy counts the calls to the provider made before the
+// transaction opened.
+type transactionSpy struct {
+	memory.UnitOfWork
+	provider        *memory.Provider
+	askedBeforeOpen int
+}
+
+func (s *transactionSpy) Run(ctx context.Context, change func(ctx context.Context, outbox events.Outbox) error) error {
+	s.askedBeforeOpen = len(s.provider.Since)
+	return s.UnitOfWork.Run(ctx, change)
+}
+
+func TestSynchronizeTransaction(t *testing.T) {
+	t.Run("should ask the institution for everything before the transaction opens", func(t *testing.T) {
+		f := newFixture(t)
+		spy := &transactionSpy{provider: f.provider}
+		synchronizer := synchronizeconnection.New(synchronizeconnection.Dependencies{
+			Connections: f.connections, Holdings: f.holdings, Provider: f.provider, UnitOfWork: spy, Now: func() time.Time { return now }, NewID: uuid.New,
+		})
+
+		if _, err := synchronizer.Synchronize(t.Context(), f.investor, f.connection); err != nil {
+			t.Fatalf("Synchronize() error = %v", err)
+		}
+
+		if spy.askedBeforeOpen != 2 {
+			t.Errorf("movements asked before the transaction = %d, want both", spy.askedBeforeOpen)
 		}
 	})
 }
@@ -155,8 +188,8 @@ func TestSynchronizeRefusals(t *testing.T) {
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("Synchronize() error = %v, want %v", err, tt.wantErr)
 			}
-			if got := f.dispatcher.Names(); len(got) != 0 {
-				t.Errorf("dispatched events = %v, want none", got)
+			if got := f.unitOfWork.Names(); len(got) != 0 {
+				t.Errorf("committed events = %v, want none", got)
 			}
 		})
 	}

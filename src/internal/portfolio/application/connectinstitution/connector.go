@@ -18,13 +18,13 @@ import (
 type Connector struct {
 	connections connection.Repository
 	provider    institution.Provider
-	dispatcher  events.Dispatcher
+	unitOfWork  events.UnitOfWork
 	now         func() time.Time
 	newID       func() uuid.UUID
 }
 
-func New(connections connection.Repository, provider institution.Provider, dispatcher events.Dispatcher, now func() time.Time, newID func() uuid.UUID) *Connector {
-	return &Connector{connections: connections, provider: provider, dispatcher: dispatcher, now: now, newID: newID}
+func New(connections connection.Repository, provider institution.Provider, unitOfWork events.UnitOfWork, now func() time.Time, newID func() uuid.UUID) *Connector {
+	return &Connector{connections: connections, provider: provider, unitOfWork: unitOfWork, now: now, newID: newID}
 }
 
 func (c *Connector) Connect(ctx context.Context, investor shared.InvestorID, itemReference string) (view.Connection, error) {
@@ -40,9 +40,19 @@ func (c *Connector) Connect(ctx context.Context, investor shared.InvestorID, ite
 	if err != nil {
 		return view.Connection{}, err
 	}
-	if err := c.connections.Add(ctx, opened); err != nil {
+	err = c.unitOfWork.Run(ctx, func(ctx context.Context, outbox events.Outbox) error {
+		return c.add(ctx, outbox, opened)
+	})
+	if err != nil {
 		return view.Connection{}, err
 	}
-	c.dispatcher.Dispatch(ctx, opened.RecordedEvents())
 	return view.FromConnection(opened), nil
+}
+
+func (c *Connector) add(ctx context.Context, outbox events.Outbox, opened *connection.Connection) error {
+	if err := c.connections.Add(ctx, opened); err != nil {
+		return err
+	}
+	outbox.Record(opened.RecordedEvents()...)
+	return nil
 }

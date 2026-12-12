@@ -33,12 +33,12 @@ func (a Answers) parsed() (profile.Answers, error) {
 
 type Assessor struct {
 	profiles   profile.Repository
-	dispatcher events.Dispatcher
+	unitOfWork events.UnitOfWork
 	now        func() time.Time
 }
 
-func New(profiles profile.Repository, dispatcher events.Dispatcher, now func() time.Time) *Assessor {
-	return &Assessor{profiles: profiles, dispatcher: dispatcher, now: now}
+func New(profiles profile.Repository, unitOfWork events.UnitOfWork, now func() time.Time) *Assessor {
+	return &Assessor{profiles: profiles, unitOfWork: unitOfWork, now: now}
 }
 
 func (a *Assessor) Assess(ctx context.Context, investor shared.InvestorID, given Answers) (view.InvestorProfile, error) {
@@ -50,9 +50,19 @@ func (a *Assessor) Assess(ctx context.Context, investor shared.InvestorID, given
 	if err != nil {
 		return view.InvestorProfile{}, err
 	}
-	if err := a.profiles.Save(ctx, assessed); err != nil {
+	err = a.unitOfWork.Run(ctx, func(ctx context.Context, outbox events.Outbox) error {
+		return a.save(ctx, outbox, assessed)
+	})
+	if err != nil {
 		return view.InvestorProfile{}, err
 	}
-	a.dispatcher.Dispatch(ctx, assessed.RecordedEvents())
 	return view.FromInvestorProfile(assessed), nil
+}
+
+func (a *Assessor) save(ctx context.Context, outbox events.Outbox, assessed *profile.InvestorProfile) error {
+	if err := a.profiles.Save(ctx, assessed); err != nil {
+		return err
+	}
+	outbox.Record(assessed.RecordedEvents()...)
+	return nil
 }
