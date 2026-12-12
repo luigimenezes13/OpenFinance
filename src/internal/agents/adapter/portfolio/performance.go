@@ -1,6 +1,6 @@
 // Package portfolio is the anti-corruption layer between the agents and the
-// Portfolio context: it reads the performance Portfolio measures and speaks
-// it in the language of the agents. It is the only package of the agents
+// Portfolio context: it reads the performance and the allocation drift
+// Portfolio measures and speaks them in the language of the agents. It is the only package of the agents
 // that imports Portfolio.
 package portfolio
 
