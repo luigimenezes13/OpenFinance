@@ -126,6 +126,15 @@ func TestAgent(t *testing.T) {
 			t.Errorf("Suggest() error = %v, want %v", err, suggestion.ErrAdviceDisabled)
 		}
 	})
+	t.Run("should suggest investment advice when the policy allows advice to the operator", func(t *testing.T) {
+		reviewer := newAgent("allocation-reviewer", suggestion.InvestmentAdvice, "PositionRecorded")
+
+		s, err := reviewer.Suggest(must(suggestion.NewID(uuid.New())), fact, proposal, suggestion.AdviceToOperator{}, now)
+
+		if err != nil || s.Memento().Nature != suggestion.InvestmentAdvice {
+			t.Errorf("Suggest() = %v, %v, want an investment advice suggestion", s, err)
+		}
+	})
 }
 
 func TestRoster(t *testing.T) {

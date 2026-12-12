@@ -48,10 +48,18 @@ type AdvicePolicy interface {
 	AllowsAdvice() bool
 }
 
-// AdviceDisabled is the only policy there is. Suggesting what to buy, sell
-// or how to allocate to a retail investor is consulting, which depends on a
-// legal opinion and a product decision, so allowing it is a change of code:
-// another policy, which does not exist.
+// AdviceDisabled refuses every suggestion of investment advice. It is the
+// default: suggesting what to buy, sell or how to allocate to a retail
+// investor is consulting, which depends on a legal opinion and a product
+// decision.
 type AdviceDisabled struct{}
 
 func (AdviceDisabled) AllowsAdvice() bool { return false }
+
+// AdviceToOperator allows suggestions of investment advice. It exists for the
+// operator's own use, who reads the suggestions about their own portfolio.
+// Opening it to anyone else is investment consulting (Res. CVM 19) and depends
+// on a legal opinion.
+type AdviceToOperator struct{}
+
+func (AdviceToOperator) AllowsAdvice() bool { return true }

@@ -32,12 +32,6 @@ var (
 	week = must(suggestion.NewValidity(7 * 24 * time.Hour))
 )
 
-// adviceEnabled stands for a policy that does not exist, to prove the
-// aggregate asks the policy rather than refusing advice on its own.
-type adviceEnabled struct{}
-
-func (adviceEnabled) AllowsAdvice() bool { return true }
-
 func suggest(nature suggestion.Nature, policy suggestion.AdvicePolicy) (*suggestion.Suggestion, error) {
 	return suggestion.Suggest(suggestion1, ana, watcher, nature, origin, suggestion.ReviewPerformanceReport, rationale, week, policy, suggestedAt)
 }
