@@ -22,6 +22,13 @@ func (d Date) Time() time.Time { return d.day }
 
 func (d Date) Before(other Date) bool { return d.day.Before(other.day) }
 
+func (d Date) After(other Date) bool { return d.day.After(other.day) }
+
+func (d Date) AddDays(days int) Date { return Date{day: d.day.AddDate(0, 0, days)} }
+
+// IsZero tells the zero value, which stands for a day that was not given.
+func (d Date) IsZero() bool { return d.day.IsZero() }
+
 func (d Date) Equal(other Date) bool { return d.day.Equal(other.day) }
 
 func (d Date) String() string { return d.day.Format(time.DateOnly) }

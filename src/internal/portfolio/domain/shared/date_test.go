@@ -76,3 +76,27 @@ func TestNewDateRange(t *testing.T) {
 		})
 	}
 }
+
+func TestDateCalendar(t *testing.T) {
+	december31 := shared.DateOf(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC))
+	january1 := shared.DateOf(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	tests := []struct {
+		name  string
+		got   bool
+		about string
+	}{
+		{"should move to the next day across a year", december31.AddDays(1).Equal(january1), "december31.AddDays(1) == january1"},
+		{"should move back a day", january1.AddDays(-1).Equal(december31), "january1.AddDays(-1) == december31"},
+		{"should tell a later day", january1.After(december31), "january1.After(december31)"},
+		{"should not tell the same day as later", !january1.After(january1), "!january1.After(january1)"},
+		{"should tell the zero value as no day", shared.Date{}.IsZero(), "Date{}.IsZero()"},
+		{"should not tell a day as zero", !january1.IsZero(), "!january1.IsZero()"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if !tt.got {
+				t.Errorf("%s is false", tt.about)
+			}
+		})
+	}
+}
