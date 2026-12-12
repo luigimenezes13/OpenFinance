@@ -262,17 +262,24 @@ O raciocínio de cada agente é uma regra fixa atrás do port `agent.Reasoning`.
 
 **Volta ao texto da regra.** Se o modelo falha, demora, o limite de chamadas acabou ou a guarda recusa o texto, a sugestão nasce com o texto da regra, sem erro: o job não falha nem é tentado de novo por causa disso. O motivo vai para o log em `WARN`, com a chave do agente e a regra da guarda que falhou, sem o texto recusado.
 
-**O cliente.** `internal/agents/adapter/openrouter` chama `POST {OPENROUTER_BASE_URL}/chat/completions`, no formato da OpenAI, com `max_tokens` 300 e `temperature` 0.2, e lê `choices[0].message.content`. Cada chamada tem 15 segundos. Se o modelo padrão falha (erro de rede, status fora de 2xx, nenhuma escolha ou texto vazio), ele tenta o modelo reserva uma vez. O erro diz o modelo e o status, nunca a chave nem o corpo da resposta. O cliente não segue redirecionamento, para a chave não ir a outro host.
+**O cliente.** `internal/agents/adapter/openrouter` chama `POST {OPENROUTER_BASE_URL}/chat/completions`, no formato da OpenAI, com `max_tokens` 300 e `temperature` 0.2, e lê `choices[0].message.content`. Cada chamada tem 15 segundos. O modelo reserva só é chamado, uma vez, quando o padrão, gratuito, recusa por limite de requisições (status 429). Qualquer outra falha do padrão (401, 5xx, erro de rede, tempo esgotado, nenhuma escolha, texto vazio ou resposta ilegível) volta como erro, sem chamar a reserva, e a sugestão fica com o texto da regra. O erro diz o modelo e o status, nunca a chave nem o corpo da resposta. O cliente não segue redirecionamento, para a chave não ir a outro host.
 
-**Custo.** O modelo padrão é gratuito, cada resposta tem no máximo 300 tokens e cada subida da API faz no máximo 20 chamadas (`OPENROUTER_CALL_LIMIT`). Toda tentativa conta, a do modelo reserva inclusive. Acabado o limite, o cliente não chama mais nada até a API subir de novo, e as sugestões seguem com o texto da regra.
+**Custo.**
+
+- O modelo padrão é gratuito. A reserva, que é paga, só entra quando ele esgota o limite de requisições.
+- Cada resposta tem no máximo 300 tokens. O valor é uma constante do cliente, e nenhuma variável o muda.
+- Cada subida da API faz no máximo 20 chamadas. É um teto do próprio cliente: o `CallBudget` recusa ser criado acima de 20, e `OPENROUTER_CALL_LIMIT` só pode baixá-lo, de 1 a 20. Toda tentativa conta, a do modelo reserva inclusive. Acabado o limite, o cliente não chama mais nada até a API subir de novo, e as sugestões seguem com o texto da regra.
+- Depois de cada chamada que deu certo, o log em `INFO` traz o que a API disse que ela custou, na linha `agents: openrouter call cost`: `model` (o modelo que respondeu), `prompt_tokens`, `completion_tokens` e `cost`, como a API escreveu, sem conversão para `float`. O que a API não informou aparece como `absent`. A linha nunca traz a chave, o prompt nem a resposta.
+
+**Só dado de teste com `llm` ligado. Modelo gratuito pode guardar o que recebe, então com `AGENT_REASONING=llm` só pode passar dado de teste ou do provedor `mock`, nunca dado de uma conta real. A chamada de verdade ao OpenRouter é feita à mão, uma ou duas vezes, só para provar a conexão.**
 
 | Variável | Padrão | Efeito |
 |---|---|---|
 | `AGENT_REASONING` | `rules` | `llm` liga a redação pelo modelo e exige `OPENROUTER_API_KEY`. Outro valor faz a API recusar a subida. Com `rules`, as variáveis abaixo são ignoradas e nenhum cliente é criado |
 | `OPENROUTER_API_KEY` | vazio | Só lida do ambiente. Nunca em arquivo versionado nem em log |
 | `OPENROUTER_MODEL` | `google/gemma-4-31b-it:free` | O modelo |
-| `OPENROUTER_FALLBACK_MODEL` | `mistralai/mistral-nemo` | Usado uma vez quando o padrão falha |
-| `OPENROUTER_CALL_LIMIT` | `20` | Chamadas por subida da API. Precisa ser um inteiro positivo |
+| `OPENROUTER_FALLBACK_MODEL` | `mistralai/mistral-nemo` | Chamado uma vez, só quando o padrão responde 429 |
+| `OPENROUTER_CALL_LIMIT` | `20` | Chamadas por subida da API, de 1 a 20. Só baixa o teto de 20; acima dele, ou fora de um inteiro, a API recusa a subida |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Trocado nos testes, que não chamam a rede |
 
 Para rodar com o modelo, leia a chave no shell sem ecoar, para ela não ficar no histórico nem em arquivo, e suba a API:
