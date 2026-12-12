@@ -29,6 +29,10 @@ func Propose(action suggestion.Action, rationale suggestion.Rationale) Proposal 
 	return Proposal{action: action, rationale: rationale}
 }
 
+func (p Proposal) Action() suggestion.Action { return p.action }
+
+func (p Proposal) Rationale() suggestion.Rationale { return p.rationale }
+
 // Agent is the registration of one agent.
 type Agent struct {
 	key       suggestion.AgentKey
