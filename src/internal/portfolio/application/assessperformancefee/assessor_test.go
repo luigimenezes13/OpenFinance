@@ -72,10 +72,13 @@ func (history) Movements(context.Context, shared.InvestorID, shared.DateRange) (
 	return nil, nil
 }
 
-// cdi publishes 5% on october 1 2025 and 1% on march 2 2026, or fails.
+// cdi publishes 5% on october 1 2025, 0% on january 2 2026, 1% on march 2
+// 2026 and 0% on july 1 2026, only the days of the period asked for, and none
+// after publishedUntil when it is set; or it fails.
 type cdi struct {
-	asked  []string
-	failed bool
+	asked          []string
+	failed         bool
+	publishedUntil shared.Date
 }
 
 func (b *cdi) Name() string { return "CDI" }
@@ -85,10 +88,26 @@ func (b *cdi) DailyRates(_ context.Context, period shared.DateRange) (benchmark.
 	if b.failed {
 		return benchmark.DailyRates{}, benchmark.ErrUnavailable
 	}
-	return benchmark.NewDailyRates(
+	var rates []benchmark.DailyRate
+	for _, r := range []benchmark.DailyRate{
 		benchmark.NewDailyRate(on(2025, time.October, 1), must(shared.ParseRate("0.05"))),
+		benchmark.NewDailyRate(on(2026, time.January, 2), shared.ZeroRate()),
 		benchmark.NewDailyRate(on(2026, time.March, 2), must(shared.ParseRate("0.01"))),
-	), nil
+		benchmark.NewDailyRate(on(2026, time.July, 1), shared.ZeroRate()),
+	} {
+		rates = append(rates, b.publishedWithin(r, period)...)
+	}
+	return benchmark.NewDailyRates(rates...), nil
+}
+
+func (b *cdi) publishedWithin(r benchmark.DailyRate, period shared.DateRange) []benchmark.DailyRate {
+	if r.Day().Before(period.From()) || r.Day().After(period.To()) {
+		return nil
+	}
+	if !b.publishedUntil.IsZero() && r.Day().After(b.publishedUntil) {
+		return nil
+	}
+	return []benchmark.DailyRate{r}
 }
 
 type fixture struct {
@@ -151,7 +170,7 @@ func TestAssess(t *testing.T) {
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("Assess() mismatch (-want +got):\n%s", diff)
 		}
-		if diff := cmp.Diff([]string{"2025-07-01..2026-06-30"}, f.benchmark.asked); diff != "" {
+		if diff := cmp.Diff([]string{"2025-07-01..2026-12-11"}, f.benchmark.asked); diff != "" {
 			t.Errorf("asked the benchmark for (-want +got):\n%s", diff)
 		}
 		if diff := cmp.Diff([]string{"PerformanceFeeAssessed", "PerformanceFeeAssessed"}, f.dispatcher.Names()); diff != "" {
@@ -189,8 +208,61 @@ func TestAssess(t *testing.T) {
 		if diff := cmp.Diff([]view.FeeAssessment{secondHalfOf2025(march), firstHalfOf2026(december)}, got.Assessments); diff != "" {
 			t.Errorf("Assess() mismatch (-want +got):\n%s", diff)
 		}
-		if diff := cmp.Diff([]string{"2025-07-01..2025-12-31", "2025-12-31..2026-06-30"}, f.benchmark.asked); diff != "" {
+		if diff := cmp.Diff([]string{"2025-07-01..2026-03-01", "2025-12-31..2026-12-11"}, f.benchmark.asked); diff != "" {
 			t.Errorf("asked the benchmark for (-want +got):\n%s", diff)
+		}
+	})
+	t.Run("should assess nothing, without an error, while the benchmark has published only up to the last business day of the semester", func(t *testing.T) {
+		f := newFixture()
+		f.benchmark.publishedUntil = secondEnd
+
+		got, err := f.assessor(december).Assess(t.Context(), ana)
+
+		if err != nil {
+			t.Fatalf("Assess() error = %v", err)
+		}
+		if diff := cmp.Diff(view.FeeAssessments{Charging: "disabled", Assessments: []view.FeeAssessment{}}, got); diff != "" {
+			t.Errorf("Assess() mismatch (-want +got):\n%s", diff)
+		}
+		if names := f.dispatcher.Names(); len(names) != 0 {
+			t.Errorf("dispatched %v, want nothing", names)
+		}
+	})
+	t.Run("should assess the semester once the benchmark published a rate on a later day", func(t *testing.T) {
+		f := newFixture()
+		f.benchmark.publishedUntil = on(2026, time.January, 2)
+
+		got, err := f.assessor(december).Assess(t.Context(), ana)
+
+		if err != nil {
+			t.Fatalf("Assess() error = %v", err)
+		}
+		if diff := cmp.Diff([]view.FeeAssessment{secondHalfOf2025(december)}, got.Assessments); diff != "" {
+			t.Errorf("Assess() mismatch (-want +got):\n%s", diff)
+		}
+	})
+	t.Run("should assess the earlier pending semester and stop at the first whose rates are not all published, then pick it up later", func(t *testing.T) {
+		f := newFixture()
+		f.benchmark.publishedUntil = firstEnd
+
+		got, err := f.assessor(december).Assess(t.Context(), ana)
+
+		if err != nil {
+			t.Fatalf("Assess() error = %v", err)
+		}
+		if diff := cmp.Diff([]view.FeeAssessment{secondHalfOf2025(december)}, got.Assessments); diff != "" {
+			t.Errorf("Assess() mismatch (-want +got):\n%s", diff)
+		}
+
+		f.benchmark.publishedUntil = shared.Date{}
+		later := december.Add(24 * time.Hour)
+		got, err = f.assessor(later).Assess(t.Context(), ana)
+
+		if err != nil {
+			t.Fatalf("later Assess() error = %v", err)
+		}
+		if diff := cmp.Diff([]view.FeeAssessment{secondHalfOf2025(december), firstHalfOf2026(later)}, got.Assessments); diff != "" {
+			t.Errorf("later Assess() mismatch (-want +got):\n%s", diff)
 		}
 	})
 	t.Run("should assess nothing while the first tracked semester is open", func(t *testing.T) {

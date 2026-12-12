@@ -79,6 +79,7 @@ var errorCodes = []struct {
 	{benchmark.ErrUnavailable, http.StatusBadGateway, "benchmark_unavailable"},
 	{fee.ErrAlreadyAssessed, http.StatusConflict, "fee_already_assessed"},
 	{fee.ErrSemesterOpen, http.StatusUnprocessableEntity, "semester_not_closed"},
+	{fee.ErrBenchmarkNotPublished, http.StatusUnprocessableEntity, "benchmark_not_published"},
 	{fee.ErrSemesterNotTracked, http.StatusUnprocessableEntity, "semester_not_tracked"},
 }
 

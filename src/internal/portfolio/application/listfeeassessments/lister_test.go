@@ -10,6 +10,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/memory"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listfeeassessments"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/view"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/performance"
@@ -33,6 +34,10 @@ var (
 	assessedAt = time.Date(2026, time.July, 2, 9, 0, 0, 0, time.UTC)
 )
 
+// publishedOnJuly1 is a rate of zero on july 1 2026: every rate of 2026-H1 is
+// published, and the factor stays 1.
+var publishedOnJuly1 = benchmark.NewDailyRates(benchmark.NewDailyRate(on(2026, time.July, 1), shared.ZeroRate()))
+
 func assessedFirstHalf(t *testing.T, assessments *memory.FeeAssessments) {
 	t.Helper()
 	cdb := must(holding.NewID(uuid.New()))
@@ -42,7 +47,7 @@ func assessedFirstHalf(t *testing.T, assessments *memory.FeeAssessments) {
 		positions = append(positions, holding.RecordedPosition{Holding: cdb, Snapshot: must(holding.NewPositionSnapshot(day, amount, amount, shared.BRL.Cents(0)))})
 	}
 	series := must(performance.Track(positions, nil))
-	assessment := must(fee.Assess(must(fee.NewID(uuid.New())), ana, fee.FirstProgress(series.TrackedSince()), fee.Input{Portfolio: series, Benchmark: "CDI"}, fee.DefaultSchedule(), fee.ChargingDisabled{}, assessedAt))
+	assessment := must(fee.Assess(must(fee.NewID(uuid.New())), ana, fee.FirstProgress(series.TrackedSince()), fee.Input{Portfolio: series, Benchmark: "CDI", Rates: publishedOnJuly1}, fee.DefaultSchedule(), fee.ChargingDisabled{}, assessedAt))
 	if err := assessments.Add(t.Context(), assessment); err != nil {
 		t.Fatalf("Add() error = %v", err)
 	}

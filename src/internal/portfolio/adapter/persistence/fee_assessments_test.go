@@ -26,7 +26,8 @@ var feeOptions = cmp.Options{
 
 // feeInput is a portfolio worth 3.00, then 10.00 at the end of 2026-H1 and
 // 11.00 at the end of 2026-H2, so its index is 10/3 and 11/3: ratios that no
-// decimal holds, against a CDI of 0.050788% on a few days.
+// decimal holds, against a CDI of 0.050788% on a few days, the last one after
+// the end of 2026-H2.
 func feeInput() fee.Input {
 	cdb := mustID(holding.NewID(uuid.New()))
 	var positions []holding.RecordedPosition
@@ -44,6 +45,7 @@ func feeInput() fee.Input {
 			benchmark.NewDailyRate(day(time.March, 2), cdi),
 			benchmark.NewDailyRate(day(time.March, 3), cdi),
 			benchmark.NewDailyRate(day(time.September, 1), cdi),
+			benchmark.NewDailyRate(shared.DateOf(time.Date(2027, time.January, 4, 0, 0, 0, 0, time.UTC)), cdi),
 		),
 	}
 }
