@@ -38,7 +38,7 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `PLUGGY_BASE_URL` | não | Padrão `https://api.pluggy.ai` |
 | `BENCHMARK_BASE_URL` | não | API do Banco Central de onde vem o CDI com `pluggy`. Padrão `https://api.bcb.gov.br` |
 | `PERFORMANCE_FEE_CHARGING` | não | Só aceita `off`, que é o padrão. `on` faz a API recusar a subida: a cobrança da taxa sobre o ganho não existe, e não se liga por variável |
-| `ALLOCATION_SUGGESTION` | não | `off` (o padrão, também quando vazia) ou `on`. Liga o perfil de investidor e a comparação da carteira com a alocação de referência. Qualquer outro valor faz a API recusar a subida. Veja o aviso em [Perfil de investidor e desvio da alocação](#perfil-de-investidor-e-desvio-da-alocação-desligado-por-padrão) |
+| `ALLOCATION_SUGGESTION` | não | `off` (o padrão, também quando vazia) ou `on`. Liga o perfil de investidor, a comparação da carteira com a alocação de referência e o agente `allocation-reviewer`, de recomendação. Qualquer outro valor faz a API recusar a subida. Veja o aviso em [Perfil de investidor e desvio da alocação](#perfil-de-investidor-e-desvio-da-alocação-desligado-por-padrão) |
 | `CORS_ALLOWED_ORIGINS` | não | Lista separada por vírgula. Vazia, nenhum cabeçalho CORS |
 | `HTTP_ADDR` | não | Padrão `:8080` |
 
@@ -56,10 +56,10 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o retorno ponderado pelo tempo (`performance`), o índice de referência e o port dele (`benchmark`), a apuração da taxa sobre o ganho (`fee`), o perfil de investidor (`profile`), o desvio da alocação por classe de ativo (`allocation`), o port `institution.Provider` e os valores comuns (`Money`, `Rate`, `TypedID`). Não importa nada de fora dele |
 | `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar, consolidar, medir o desempenho (`measureperformance`), apurar a taxa (`assessperformancefee`), listar as apurações (`listfeeassessments`), responder e ler o perfil (`assessinvestorprofile`, `readinvestorprofile`) e medir o desvio da alocação (`measureallocationdrift`). Só orquestra |
 | `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`, que também guarda as taxas do índice), o CDI do Banco Central (`centralbank`), um mapper com payload versionado por evento (`eventmapper`) e a versão em memória dos testes (`memory`) |
-| `internal/agents/domain` | Os agentes: a `Suggestion` (aggregate, com um tipo por situação), o registro de cada agente e o `Roster` (`agent`), o port de leitura do desempenho (`performance`), o id do usuário (`user`) e o port `events.UnitOfWork`. Não importa a carteira |
+| `internal/agents/domain` | Os agentes: a `Suggestion` (aggregate, com um tipo por situação), o registro de cada agente e o `Roster` (`agent`), o port de leitura do desempenho (`performance`), o port de leitura do desvio da alocação por classe de ativo (`drift`), o id do usuário (`user`) e o port `events.UnitOfWork`. Não importa a carteira |
 | `internal/agents/application` | Um pacote por caso de uso: sugerir (`suggestaction`), aceitar (`acceptsuggestion`), recusar (`declinesuggestion`), vencer (`expiresuggestions`) e listar (`listsuggestions`). Só orquestra |
 | `internal/agents/reasoning/rules` | Os agentes que raciocinam por regra fixa e o `Catalog` com todos eles |
-| `internal/agents/adapter` | Postgres (`persistence`), memória dos testes (`memory`), o assinante do outbox (`subscriber`), o mapper de cada evento (`eventmapper`) e a camada que lê o desempenho da carteira (`portfolio`), único pacote dos agentes que importa a carteira |
+| `internal/agents/adapter` | Postgres (`persistence`), memória dos testes (`memory`), o assinante do outbox (`subscriber`), o mapper de cada evento (`eventmapper`) e a camada que lê o desempenho e o desvio da alocação da carteira (`portfolio`), único pacote dos agentes que importa a carteira |
 | `internal/outbox` | O outbox genérico: envelope, mappers, assinantes, o escritor que grava na transação e a fila River que entrega. Não sabe nada da carteira |
 | `internal/postgres` | Pool, migrations e o banco descartável dos testes |
 
@@ -143,9 +143,14 @@ Sem posição em reais acompanhada, a apuração responde 404 `portfolio_not_tra
 
 ### Perfil de investidor e desvio da alocação: desligado por padrão
 
-> **Aviso.** Ligar `ALLOCATION_SUGGESTION=on` para qualquer pessoa além do próprio operador depende de parecer jurídico: comparar a carteira de alguém com uma alocação por perfil pode ser consultoria de valores mobiliários (Res. CVM 19). Os percentuais de referência e os limites da pontuação abaixo são **provisórios**, à espera de decisão, e não foram calibrados.
+> **Aviso.** Ligar `ALLOCATION_SUGGESTION=on` para qualquer pessoa além do próprio operador depende de parecer jurídico: comparar a carteira de alguém com uma alocação por perfil, e sugerir que ela reveja a alocação, pode ser consultoria de valores mobiliários (Res. CVM 19). Os percentuais de referência e os limites da pontuação abaixo são **provisórios**, à espera de decisão, e não foram calibrados.
 
-Com a chave desligada (o padrão), as três rotas existem e respondem 404 `feature_disabled`; nenhum caso de uso é montado.
+A chave liga duas coisas juntas:
+
+- as três rotas abaixo;
+- o agente `allocation-reviewer` (veja [Agentes de hoje](#agentes-de-hoje)).
+
+Com a chave desligada (o padrão), as três rotas existem e respondem 404 `feature_disabled`, nenhum caso de uso é montado, e o `allocation-reviewer` não entra no `Roster`.
 
 `PUT /v1/portfolio/investor-profile` recebe as respostas nas três dimensões da Res. CVM 30, art. 3:
 
@@ -214,27 +219,34 @@ Todo agente declara uma natureza:
 
 Uma sugestão `investment_advice` passa por duas travas:
 
-1. **O `Roster`.** Só registra agentes `investment_advice` com `ALLOCATION_SUGGESTION=on` (veja `agentNatures` em `cmd/api/agents.go`).
-2. **A `AdvicePolicy` do aggregate.** Ela recusa a sugestão com `ErrAdviceDisabled`. Só existe `AdviceDisabled`.
+1. **O `Roster`.** Só registra agentes `investment_advice` com `ALLOCATION_SUGGESTION=on`. Desligada, o agente não assina evento nenhum e nunca é chamado, então nenhum job falha por causa dele.
+2. **A `AdvicePolicy` do aggregate.** `AdviceDisabled` recusa a sugestão com `ErrAdviceDisabled`. `AdviceToOperator` permite, e existe para o uso do próprio operador.
 
-Com a chave ligada e a política de hoje, um agente de recomendação falha a cada entrega, até o River descartar o job. Ligar recomendação de verdade pede parecer jurídico e uma política nova.
+As duas travas abrem juntas, pela mesma chave: a tabela `agentAllowances`, em `cmd/api/agents.go`, dá para cada valor as naturezas do `Roster` e a política. Desligada, `organization` e `AdviceDisabled`; ligada, as duas naturezas e `AdviceToOperator`.
+
+> **Aviso.** `AdviceToOperator` é para o operador ler as sugestões sobre a própria carteira. Ligar `ALLOCATION_SUGGESTION=on` para qualquer outra pessoa é consultoria de valores mobiliários (Res. CVM 19) e depende de parecer jurídico.
 
 ### Agentes de hoje
 
 | Agente | Natureza | Reage a | Sugere |
 |---|---|---|---|
 | `benchmark-watcher` | `organization` | `PositionRecorded` | `review_performance_report` |
+| `allocation-reviewer` | `investment_advice`, só com `ALLOCATION_SUGGESTION=on` | `PositionRecorded`, `InvestorProfileAssessed` | `review_allocation` |
 
 O `benchmark-watcher` compara o retorno da carteira com o do CDI nos 30 dias que terminam no dia da posição. Ele lê os números pelo caso de uso de desempenho da carteira, o mesmo que serve `GET /v1/portfolio/performance`. As contas são exatas, sem `float`. Se a carteira rendeu menos, ele sugere rever o relatório, com um texto como "Nos últimos 30 dias a sua carteira rendeu 0,42% e o CDI rendeu 1,01%." e os pontos conferidos (janela, os dois retornos e até quando o CDI foi publicado).
 
 Ele não propõe nada, e não dá erro, quando a janela não pode ser medida inteira: não há posição, a carteira só começou a ser acompanhada depois do início da janela, ou o CDI não publicou taxa nela. O texto nunca cita um ativo.
 
-O raciocínio é uma regra fixa atrás do port `agent.Reasoning`. Um modelo de linguagem pode entrar depois atrás do mesmo port, sem mudar o domínio.
+O `allocation-reviewer` compara a carteira de hoje, por classe de ativo, com a alocação de referência do perfil. Ele lê os números pelo caso de uso que serve `GET /v1/portfolio/allocation-suggestion`, atrás do port `drift.Reader`, com as fatias exatas, sem `float`. Se alguma classe está a mais de 10 pontos percentuais da referência, para cima ou para baixo, ele sugere rever a alocação, com um texto como "A sua carteira tem 45% em fundos e a referência do seu perfil moderado é 20%." (a classe mais distante) e uma frase que aponta para a comparação da alocação. Os pontos conferidos são o perfil, uma linha por classe além do limite com a fatia atual e a de referência, e o limite. O limite é um parâmetro da regra, fixado em 10 no `Catalog`.
+
+Ele não propõe nada, e não dá erro, quando a carteira não pode ser comparada: sem perfil, com o perfil vencido, ou sem posição em reais. Também não propõe nada se todas as classes estão dentro do limite. O texto fala só de classes de ativo e do perfil: nunca cita um ativo ou produto, nunca fala em comprar ou vender e nunca projeta retorno.
+
+O raciocínio de cada agente é uma regra fixa atrás do port `agent.Reasoning`. Um modelo de linguagem pode entrar depois atrás do mesmo port, sem mudar o domínio.
 
 ### Agente novo
 
 1. Escreva o raciocínio: um tipo com `Consider(ctx, agent.Fact) (agent.Proposal, bool, error)`. Se ele precisa ler outro contexto, declare o port em `internal/agents/domain` e implemente-o em `internal/agents/adapter`.
-2. Registre o agente no `Catalog` de `internal/agents/reasoning/rules` com `agent.New(chave, natureza, raciocínio, eventos...)`. Use `ValidFor` para um prazo diferente de 7 dias.
+2. Registre o agente no `Catalog` de `internal/agents/reasoning/rules` com `agent.New(chave, natureza, raciocínio, eventos...)`. Use `ValidFor` para um prazo diferente de 7 dias. Se o `Catalog` passa a precisar de um port novo, ele recebe o port como parâmetro, e quem monta o adapter é `cmd/api/agents.go`.
 3. Se ele reage a um evento novo, ou a uma versão nova de payload, acrescente a entrada em `translations`, em `internal/agents/adapter/subscriber`.
 4. Se ele sugere uma ação nova, acrescente-a em `internal/agents/domain/suggestion/action.go`.
 
