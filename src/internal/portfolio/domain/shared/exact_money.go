@@ -33,3 +33,10 @@ func (e ExactMoney) value() *big.Rat {
 	}
 	return e.cents
 }
+
+// RoundedDown returns the amount in whole cents, any fraction of a cent
+// dropped toward minus infinity.
+func (e ExactMoney) RoundedDown() Money {
+	floor := new(big.Int).Div(e.value().Num(), e.value().Denom())
+	return Money{cents: floor.Int64(), currency: e.currency}
+}

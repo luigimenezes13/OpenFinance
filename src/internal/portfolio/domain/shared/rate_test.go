@@ -122,3 +122,92 @@ func TestRateArithmetic(t *testing.T) {
 		}
 	})
 }
+
+func TestRateDivide(t *testing.T) {
+	t.Run("should divide 1.05 / 1.10 = 21/22", func(t *testing.T) {
+		got, err := mustRate(shared.ParseRate("1.05")).Divide(mustRate(shared.ParseRate("1.10")))
+		if err != nil || !got.Equal(mustRate(shared.NewRate(21, 22))) {
+			t.Errorf("Divide() = %v, %v, want 21/22", got.Ratio(), err)
+		}
+	})
+	t.Run("should refuse to divide by zero", func(t *testing.T) {
+		if _, err := shared.OneRate().Divide(shared.ZeroRate()); !errors.Is(err, shared.ErrRate) {
+			t.Errorf("Divide(0) error = %v, want ErrRate", err)
+		}
+	})
+}
+
+func TestRateComparison(t *testing.T) {
+	tests := []struct {
+		name        string
+		rate        shared.Rate
+		other       shared.Rate
+		wantGreater bool
+		wantLess    bool
+	}{
+		{"should tell 1.10 is greater than 1.05", mustRate(shared.ParseRate("1.10")), mustRate(shared.ParseRate("1.05")), true, false},
+		{"should tell 1.05 is less than 1.10", mustRate(shared.ParseRate("1.05")), mustRate(shared.ParseRate("1.10")), false, true},
+		{"should tell 1.1 is neither greater nor less than 11/10", mustRate(shared.ParseRate("1.1")), mustRate(shared.NewRate(11, 10)), false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.rate.IsGreaterThan(tt.other); got != tt.wantGreater {
+				t.Errorf("IsGreaterThan() = %v, want %v", got, tt.wantGreater)
+			}
+			if got := tt.rate.IsLessThan(tt.other); got != tt.wantLess {
+				t.Errorf("IsLessThan() = %v, want %v", got, tt.wantLess)
+			}
+		})
+	}
+	t.Run("should tell a positive rate", func(t *testing.T) {
+		if !mustRate(shared.NewRate(1, 1000)).IsPositive() || shared.ZeroRate().IsPositive() || mustRate(shared.NewRate(-1, 2)).IsPositive() {
+			t.Error("IsPositive() is wrong")
+		}
+	})
+}
+
+func TestRateExact(t *testing.T) {
+	tests := []struct {
+		name string
+		rate shared.Rate
+		want string
+	}{
+		{"should write 1/3 as a fraction, without rounding", mustRate(shared.NewRate(1, 3)), "1/3"},
+		{"should write 1.10 as 11/10", mustRate(shared.ParseRate("1.10")), "11/10"},
+		{"should write a whole number without a denominator", mustRate(shared.NewRate(2, 1)), "2"},
+		{"should write the zero value as 0", shared.Rate{}, "0"},
+		{"should write a negative fraction", mustRate(shared.NewRate(-1, 3)), "-1/3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.rate.Exact()
+			if got != tt.want {
+				t.Errorf("Exact() = %q, want %q", got, tt.want)
+			}
+			back, err := shared.ParseExactRate(got)
+			if err != nil || !back.Equal(tt.rate) {
+				t.Errorf("ParseExactRate(%q) = %v, %v, want %v", got, back.Ratio(), err, tt.rate.Ratio())
+			}
+		})
+	}
+}
+
+func TestParseExactRate(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"should refuse a decimal, which is not the exact form", "1.5"},
+		{"should refuse a zero denominator", "1/0"},
+		{"should refuse a negative denominator", "1/-3"},
+		{"should refuse an empty text", ""},
+		{"should refuse an exponent", "1e3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := shared.ParseExactRate(tt.text); !errors.Is(err, shared.ErrRate) {
+				t.Errorf("ParseExactRate(%q) error = %v, want ErrRate", tt.text, err)
+			}
+		})
+	}
+}

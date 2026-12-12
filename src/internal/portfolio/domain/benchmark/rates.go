@@ -50,9 +50,16 @@ func compareDays(a, b DailyRate) int {
 // including to: the product of 1 + rate of each published day d with
 // from < d <= to. It is 1 when no day of the interval was published.
 func (r DailyRates) Factor(from, to shared.Date) shared.Rate {
+	return r.ScaledFactor(shared.OneRate(), from, to)
+}
+
+// ScaledFactor is Factor with each daily rate taken at share of itself: the
+// product of 1 + rate x share of each published day d with from < d <= to. A
+// share of 1.1 is 110% of the benchmark, compounded day by day.
+func (r DailyRates) ScaledFactor(share shared.Rate, from, to shared.Date) shared.Rate {
 	factor := shared.OneRate()
 	for _, published := range r.between(from, to) {
-		factor = factor.Multiply(shared.OneRate().Add(published.rate))
+		factor = factor.Multiply(shared.OneRate().Add(published.rate.Multiply(share)))
 	}
 	return factor
 }
