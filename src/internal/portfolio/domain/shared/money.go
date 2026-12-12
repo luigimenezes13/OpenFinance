@@ -4,6 +4,7 @@ package shared
 import (
 	"errors"
 	"fmt"
+	"math/big"
 )
 
 var (
@@ -34,6 +35,11 @@ func ParseCurrency(code string) (Currency, error) {
 func (c Currency) Code() string { return c.code }
 
 func (c Currency) String() string { return c.code }
+
+// Cents returns an amount of this currency.
+func (c Currency) Cents(cents int64) Money {
+	return Money{cents: cents, currency: c}
+}
 
 func (c Currency) isKnown() bool {
 	_, known := knownCurrencies[c.code]
@@ -74,6 +80,17 @@ func (m Money) Add(other Money) (Money, error) {
 		return Money{}, ErrCurrencyMismatch
 	}
 	return Money{cents: m.cents + other.cents, currency: m.currency}, nil
+}
+
+func (m Money) Subtract(other Money) (Money, error) {
+	if other.currency != m.currency {
+		return Money{}, ErrCurrencyMismatch
+	}
+	return Money{cents: m.cents - other.cents, currency: m.currency}, nil
+}
+
+func (m Money) Exact() ExactMoney {
+	return ExactMoney{cents: new(big.Rat).SetInt64(m.cents), currency: m.currency}
 }
 
 func (m Money) String() string {
