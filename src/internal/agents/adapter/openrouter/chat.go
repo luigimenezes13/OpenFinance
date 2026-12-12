@@ -20,12 +20,21 @@ const (
 		"Não aconselhe comprar, vender, investir, resgatar, aplicar nem mudar nada. " +
 		"Não cite produtos, instituições nem pessoas. Não cumprimente. " +
 		"Responda só com o texto, em um único parágrafo."
+
+	absent = "absent"
 )
 
 var (
 	errRefused     = errors.New("openrouter: refused")
+	errRateLimited = fmt.Errorf("%w: rate limited", errRefused)
 	errEmptyAnswer = errors.New("openrouter: empty answer")
 )
+
+// refusals are the statuses with a meaning of their own. Only the rate limit
+// of the free model lets the fallback model be asked.
+var refusals = map[int]error{
+	http.StatusTooManyRequests: errRateLimited,
+}
 
 type message struct {
 	Role    string `json:"role"`
@@ -43,6 +52,19 @@ type chatAnswer struct {
 	Choices []struct {
 		Message message `json:"message"`
 	} `json:"choices"`
+	Usage usage `json:"usage"`
+}
+
+// usage is what the API says a call cost, kept as the API wrote it.
+type usage struct {
+	PromptTokens     json.Number `json:"prompt_tokens"`
+	CompletionTokens json.Number `json:"completion_tokens"`
+	Cost             json.Number `json:"cost"`
+}
+
+type reply struct {
+	text  string
+	usage usage
 }
 
 // messagesFor tells the model the checked points and nothing else.
@@ -59,26 +81,41 @@ func chatRequestFor(model string, messages []message) chatRequest {
 	return chatRequest{Model: model, Messages: messages, MaxTokens: maxTokens, Temperature: temperature}
 }
 
-// textOf reads the first choice. The body of a refusal is never read nor
+// replyOf reads the first choice. The body of a refusal is never read nor
 // repeated: the error names the model and the status only.
-func textOf(model string, status int, body []byte) (string, error) {
+func replyOf(model string, status int, body []byte) (reply, error) {
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		return "", fmt.Errorf("%w: %s: status %d", errRefused, model, status)
+		return reply{}, fmt.Errorf("%w: %s: status %d", refusalOf(status), model, status)
 	}
 	var answer chatAnswer
 	if err := json.Unmarshal(body, &answer); err != nil {
-		return "", fmt.Errorf("%w: %s: the answer is not a chat completion", errEmptyAnswer, model)
+		return reply{}, fmt.Errorf("%w: %s: the answer is not a chat completion", errEmptyAnswer, model)
 	}
-	return answer.firstText(model)
+	return answer.firstReply(model)
 }
 
-func (a chatAnswer) firstText(model string) (string, error) {
+func refusalOf(status int) error {
+	refusal, known := refusals[status]
+	if !known {
+		return errRefused
+	}
+	return refusal
+}
+
+func (a chatAnswer) firstReply(model string) (reply, error) {
 	if len(a.Choices) == 0 {
-		return "", fmt.Errorf("%w: %s: no choice", errEmptyAnswer, model)
+		return reply{}, fmt.Errorf("%w: %s: no choice", errEmptyAnswer, model)
 	}
 	text := strings.TrimSpace(a.Choices[0].Message.Content)
 	if text == "" {
-		return "", fmt.Errorf("%w: %s: blank content", errEmptyAnswer, model)
+		return reply{}, fmt.Errorf("%w: %s: blank content", errEmptyAnswer, model)
 	}
-	return text, nil
+	return reply{text: text, usage: a.Usage}, nil
+}
+
+func reported(value json.Number) string {
+	if value == "" {
+		return absent
+	}
+	return value.String()
 }
