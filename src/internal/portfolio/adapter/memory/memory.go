@@ -10,6 +10,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/profile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared/events"
 )
@@ -187,4 +188,30 @@ func (r *FeeAssessments) Latest(ctx context.Context, investor shared.InvestorID)
 		return nil, fee.ErrNoAssessment
 	}
 	return latest, nil
+}
+
+type InvestorProfiles struct {
+	mutex    sync.Mutex
+	mementos map[shared.InvestorID]profile.Memento
+}
+
+func (r *InvestorProfiles) Save(_ context.Context, p *profile.InvestorProfile) error {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if r.mementos == nil {
+		r.mementos = map[shared.InvestorID]profile.Memento{}
+	}
+	m := p.Memento()
+	r.mementos[m.Investor] = m
+	return nil
+}
+
+func (r *InvestorProfiles) ByInvestor(_ context.Context, investor shared.InvestorID) (*profile.InvestorProfile, error) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	stored, found := r.mementos[investor]
+	if !found {
+		return nil, profile.ErrNotAssessed
+	}
+	return profile.FromMemento(stored), nil
 }
