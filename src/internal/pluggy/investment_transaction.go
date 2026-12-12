@@ -56,6 +56,15 @@ func transferDirection(direction string) (holding.MovementKind, error) {
 	return kind, nil
 }
 
+// yieldTypes are the types whose money can stay in the position. Credited
+// there, it is no movement: the gain shows in the next snapshot, and counting it
+// as paid income would take it out of the return twice.
+var yieldTypes = map[string]bool{"INTEREST": true, "AMORTIZATION": true}
+
+func (t investmentTransaction) staysInPosition() bool {
+	return yieldTypes[t.Type] && t.MovementType == "CREDIT"
+}
+
 func grossAmount(t investmentTransaction) *json.Number { return t.Amount }
 
 // amountThatLeft prefers the net amount for money that leaves the position.
@@ -70,12 +79,16 @@ func amountThatLeft(t investmentTransaction) *json.Number {
 	return t.NetAmount
 }
 
-// report returns false for a transaction that carries no money, like a
-// transfer of quotas without an amount, which the holding would refuse.
+// report returns false for a transaction that is no movement of money: one
+// without an amount, like a transfer of quotas, which the holding would refuse,
+// and a yield that stays in the position.
 func (t investmentTransaction) report(currency shared.Currency) (institution.ReportedMovement, bool, error) {
 	operation, known := operationsByType[t.Type]
 	if !known {
 		return institution.ReportedMovement{}, false, fmt.Errorf("unknown type %q", t.Type)
+	}
+	if t.staysInPosition() {
+		return institution.ReportedMovement{}, false, nil
 	}
 	kind, err := operation.kind(t.MovementType)
 	if err != nil {
