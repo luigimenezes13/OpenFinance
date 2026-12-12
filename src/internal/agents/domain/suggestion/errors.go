@@ -3,7 +3,10 @@
 // an order, moves money or promises a return, and nothing here executes one.
 package suggestion
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	ErrIdentity         = errors.New("identificador inválido")
@@ -20,6 +23,18 @@ var (
 	ErrExpired          = errors.New("esta sugestão venceu sem resposta")
 	ErrAlreadySuggested = errors.New("o agente já sugeriu a partir deste evento")
 	ErrAwaitingAnswer   = errors.New("o agente já tem uma sugestão desta ação esperando a resposta do usuário")
+)
+
+// ErrWording is any refusal of a text that would replace the text of a rule.
+// Each refusal names the rule of the guard it broke and nothing of the text.
+var ErrWording = errors.New("texto redigido recusado")
+
+var (
+	ErrWordingBlank      = fmt.Errorf("%w: o texto está vazio", ErrWording)
+	ErrWordingTooLong    = fmt.Errorf("%w: o texto passa de %d caracteres", ErrWording, maxWordingLength)
+	ErrWordingParagraphs = fmt.Errorf("%w: o texto precisa ser um só parágrafo", ErrWording)
+	ErrWordingRecommends = fmt.Errorf("%w: o texto usa vocabulário de recomendação", ErrWording)
+	ErrWordingNumbers    = fmt.Errorf("%w: o texto cita um número que não está nos pontos conferidos", ErrWording)
 )
 
 // ErrNotRecipient reads as not found on purpose: a user never learns that a
