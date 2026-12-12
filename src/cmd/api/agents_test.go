@@ -66,11 +66,29 @@ func TestRosterFor(t *testing.T) {
 	}
 	t.Run("should know every value that the configuration accepts", func(t *testing.T) {
 		for value := range allocationFeatures {
-			if _, known := agentNatures[value]; !known {
-				t.Errorf("agentNatures[%s] is missing", value)
+			if _, known := agentAllowances[value]; !known {
+				t.Errorf("agentAllowances[%s] is missing", value)
 			}
 		}
 	})
+}
+
+func TestAdvicePolicyFor(t *testing.T) {
+	tests := []struct {
+		name       string
+		allocation string
+		want       suggestion.AdvicePolicy
+	}{
+		{"should keep advice disabled while the allocation suggestion is off", "off", suggestion.AdviceDisabled{}},
+		{"should allow advice to the operator once the allocation suggestion is on", "on", suggestion.AdviceToOperator{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := advicePolicyFor(tt.allocation); got != tt.want {
+				t.Errorf("advicePolicyFor(%s) = %T, want %T", tt.allocation, got, tt.want)
+			}
+		})
+	}
 }
 
 const deliveryDeadline = 15 * time.Second
@@ -130,7 +148,7 @@ func TestAgentsThroughTheQueue(t *testing.T) {
 	discard := slog.New(slog.DiscardHandler)
 	wiring := must(newOutbox(db, discard, outbox.Config{MaxWorkers: 2, JobTimeout: 5 * time.Second, PollInterval: 20 * time.Millisecond, Logger: discard}))
 	measurer := measureperformance.New(persistence.NewHistory(db), mockbank.CDI{}, time.Now)
-	if _, err := newAgents(agentsDependencies{db: db, measurer: measurer, wiring: wiring, allocation: "off", now: time.Now}); err != nil {
+	if _, err := newAgents(agentsDependencies{db: db, measurer: measurer, drift: newDriftMeasurer(db), wiring: wiring, allocation: "off", now: time.Now}); err != nil {
 		t.Fatal(err)
 	}
 	investor := must(shared.NewInvestorID(uuid.New()))
