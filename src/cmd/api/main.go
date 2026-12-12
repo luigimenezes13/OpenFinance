@@ -18,12 +18,15 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/pluggy"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/centralbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/measureperformance"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
@@ -57,30 +60,38 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	selected := providersOf[c.provider](c)
-	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected.investments, db, log), db.PingContext, log)
+	selected := providersOf[c.provider](c, db)
+	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected, db, log), db.PingContext, log)
 	return serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
 }
 
-// providers are what one provider reads: bank accounts and investments.
+// providers are what one provider reads: bank accounts and investments, and
+// the benchmark that the return is compared to.
 type providers struct {
 	ledger      ledger.Provider
 	investments institution.Provider
+	benchmark   benchmark.Benchmark
 }
 
-var providersOf = map[string]func(config) providers{
-	"mock":   func(config) providers { return providers{mockbank.Bank{}, mockbank.Investments{}} },
+// providersOf gives the mock provider a fixed CDI, so it never reaches the
+// internet nor stores a fake rate in the table of the real one.
+var providersOf = map[string]func(config, *sql.DB) providers{
+	"mock": func(config, *sql.DB) providers {
+		return providers{mockbank.Bank{}, mockbank.Investments{}, mockbank.CDI{}}
+	},
 	"pluggy": pluggyProviders,
 }
 
 // pluggyProviders share one client, so the bank accounts and the investments
 // log in once and use the same key.
-func pluggyProviders(c config) providers {
+func pluggyProviders(c config, db *sql.DB) providers {
 	client := pluggy.New(c.pluggyBaseURL, c.pluggyClientID, c.pluggyClientSecret)
-	return providers{client, pluggy.NewInvestments(client)}
+	cdi := persistence.NewBenchmarkRates(db, centralbank.NewCDI(c.benchmarkBaseURL))
+	return providers{client, pluggy.NewInvestments(client), cdi}
 }
 
-func newPortfolio(provider institution.Provider, db *sql.DB, log *slog.Logger) *api.Portfolio {
+func newPortfolio(selected providers, db *sql.DB, log *slog.Logger) *api.Portfolio {
+	provider := selected.investments
 	connections := persistence.NewConnections(db)
 	holdings := persistence.NewHoldings(db)
 	dispatcher := eventlog.New(log)
@@ -96,6 +107,7 @@ func newPortfolio(provider institution.Provider, db *sql.DB, log *slog.Logger) *
 			NewID:       uuid.New,
 		}),
 		Consolidator: consolidateportfolio.New(connections, holdings),
+		Measurer:     measureperformance.New(persistence.NewHistory(db), selected.benchmark, time.Now),
 	}
 }
 

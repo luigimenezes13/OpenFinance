@@ -16,6 +16,8 @@ type config struct {
 	pluggyClientID     string
 	pluggyClientSecret string
 	pluggyBaseURL      string
+
+	benchmarkBaseURL string
 }
 
 // loadConfig reads the configuration through getenv. The provider has no
@@ -30,12 +32,16 @@ func loadConfig(getenv func(string) string) (config, error) {
 		pluggyClientID:     getenv("PLUGGY_CLIENT_ID"),
 		pluggyClientSecret: getenv("PLUGGY_CLIENT_SECRET"),
 		pluggyBaseURL:      getenv("PLUGGY_BASE_URL"),
+		benchmarkBaseURL:   getenv("BENCHMARK_BASE_URL"),
 	}
 	if c.addr == "" {
 		c.addr = ":8080"
 	}
 	if c.pluggyBaseURL == "" {
 		c.pluggyBaseURL = "https://api.pluggy.ai"
+	}
+	if c.benchmarkBaseURL == "" {
+		c.benchmarkBaseURL = "https://api.bcb.gov.br"
 	}
 
 	if c.databaseURL == "" {
