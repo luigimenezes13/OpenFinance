@@ -37,6 +37,7 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` | com `pluggy` | Exporte no shell, nunca em arquivo |
 | `PLUGGY_BASE_URL` | não | Padrão `https://api.pluggy.ai` |
 | `BENCHMARK_BASE_URL` | não | API do Banco Central de onde vem o CDI com `pluggy`. Padrão `https://api.bcb.gov.br` |
+| `PERFORMANCE_FEE_CHARGING` | não | Só aceita `off`, que é o padrão. `on` faz a API recusar a subida: a cobrança da taxa sobre o ganho não existe, e não se liga por variável |
 | `CORS_ALLOWED_ORIGINS` | não | Lista separada por vírgula. Vazia, nenhum cabeçalho CORS |
 | `HTTP_ADDR` | não | Padrão `:8080` |
 
@@ -51,8 +52,8 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `internal/user` | Usuário, entrada e verificação do token |
 | `internal/pluggy` | Cliente da Pluggy. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider` |
 | `internal/mockbank` | Provedor falso. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider`. O `CDI` dele é fixo e não sai da máquina |
-| `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o retorno ponderado pelo tempo (`performance`), o índice de referência e o port dele (`benchmark`), o port `institution.Provider` e os valores comuns (`Money`, `Rate`, `TypedID`). Não importa nada de fora dele |
-| `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar, consolidar e medir o desempenho (`measureperformance`). Só orquestra |
+| `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o retorno ponderado pelo tempo (`performance`), o índice de referência e o port dele (`benchmark`), a apuração da taxa sobre o ganho (`fee`), o port `institution.Provider` e os valores comuns (`Money`, `Rate`, `TypedID`). Não importa nada de fora dele |
+| `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar, consolidar, medir o desempenho (`measureperformance`), apurar a taxa (`assessperformancefee`) e listar as apurações (`listfeeassessments`). Só orquestra |
 | `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`, que também guarda as taxas do índice), o CDI do Banco Central (`centralbank`), eventos no log (`eventlog`) e a versão em memória dos testes (`memory`) |
 | `internal/postgres` | Pool, migrations e o banco descartável dos testes |
 
@@ -87,6 +88,7 @@ Todas as rotas `/v1` exigem `Authorization: Bearer <token>`.
 | POST | `/v1/portfolio/connections/{id}/synchronizations` | Sincronizar a conexão agora |
 | GET | `/v1/portfolio/holdings` | Carteira consolidada: posições e totais por instituição, por classe e por moeda |
 | GET | `/v1/portfolio/performance` | Retorno da carteira em reais contra o CDI (`from`, `to`, no formato `AAAA-MM-DD`) |
+| POST, GET | `/v1/portfolio/fee-assessments` | Apurar a taxa sobre o ganho de cada semestre fechado que falta, listar as apurações. Nada é cobrado |
 
 ## Carteira de investimentos
 
@@ -95,7 +97,7 @@ O `internal/portfolio` é o único contexto em camadas, como pede o plano do ges
 - **A conexão** é o consentimento do investidor numa instituição, o `item` da Pluggy. Um item pertence a uma conexão só.
 - **A sincronização** consulta o provedor antes de abrir a transação, e grava todas as posições juntas. Sincronizar duas vezes no mesmo dia deixa uma foto por posição e nenhum movimento repetido.
 - **A foto da posição** guarda bruto, líquido e impostos de um dia. Os totais da carteira somam o líquido, e nunca somam moedas diferentes.
-- **Os eventos** (`InstitutionConnected`, `PositionRecorded`, `MovementRegistered`) vão para o log depois de gravados, sem valores em dinheiro.
+- **Os eventos** (`InstitutionConnected`, `PositionRecorded`, `MovementRegistered`, `PerformanceFeeAssessed`) vão para o log depois de gravados, sem valores em dinheiro.
 - Nada aqui compra, vende, move dinheiro, cobra ou promete retorno.
 
 ### Retorno contra o CDI
@@ -109,6 +111,24 @@ O `internal/portfolio` é o único contexto em camadas, como pede o plano do ges
 5. Posição em outra moeda fica de fora e é contada em `holdings_left_out`. Nada é projetado: só entram fotos e taxas que já existem.
 
 Com `mock`, o CDI é fixo em 0,050788% por dia útil e nunca vai à internet. Com `pluggy`, o CDI é a série 12 do SGS do Banco Central, guardada na tabela `benchmark_rates`: o banco só é consultado pelos dias que ainda não estão lá. Se ele não responde, a rota devolve 502 `benchmark_unavailable`.
+
+### Taxa sobre o ganho: calculada e desligada
+
+`POST /v1/portfolio/fee-assessments` apura, em ordem, cada semestre fechado (janeiro a junho, julho a dezembro, em UTC) que ainda não foi apurado, desde o semestre do primeiro dia acompanhado. Chamar de novo sem semestre pendente não grava nada e devolve a mesma lista. `GET` lista o que já foi apurado. A conta segue o molde da Res. CVM 175, Anexo I, art. 28:
+
+```
+linha d'água atualizada = índice da linha d'água × produto de (1 + taxa diária do CDI × percentual) desde o dia dela
+excedente = valor no fim do semestre × (1 − linha d'água atualizada / índice no fim do semestre), ou zero
+taxa calculada = 20% do excedente, arredondada para baixo no centavo
+```
+
+- O valor e o índice são os da última foto até o último dia do semestre, líquidos de impostos. O padrão é 100% do CDI e 20% do que excede. Percentual abaixo de 100% é recusado (§ 1º, II).
+- A primeira linha d'água é o índice 1 no primeiro dia acompanhado. Com taxa calculada maior que zero, ela sobe para o índice do fim do semestre; sem taxa, fica onde estava, e o semestre seguinte precisa superá-la corrigida desde o dia dela (§§ 2º e 3º).
+- Índices e linhas d'água são guardados como fração exata (`numerador/denominador`) em `portfolio_fee_assessments`, porque cada semestre parte da linha d'água do anterior. A resposta mostra razões com oito casas e dinheiro em centavos.
+- **Nada é cobrado.** A única política de cobrança é `ChargingDisabled`: o valor devido (`due_fee`) é zero, sempre, e a tabela recusa outra coisa. A resposta diz `charging: "disabled"` e traz um aviso de que é uma simulação. A linha d'água anda mesmo assim, para a simulação ser a mesma conta que valeria se houvesse cobrança.
+- **`PERFORMANCE_FEE_CHARGING=on` é recusado de propósito.** Cobrar a taxa é decisão de produto que depende de parecer jurídico (Res. CVM 19, art. 16), e ligá-la seria uma mudança de código: outra política e um adapter de cobrança, que não existem.
+
+Sem posição em reais acompanhada, a apuração responde 404 `portfolio_not_tracked`; sem o CDI, 502 `benchmark_unavailable`.
 
 ### Investimentos pela Pluggy
 
