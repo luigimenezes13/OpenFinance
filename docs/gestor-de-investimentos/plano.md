@@ -274,6 +274,7 @@ Uma PR por fatia. Como nada é mergeado nesta rodada e cada fatia usa o código 
 | 6 | Outbox no `src/` | Evento gravado na mesma transação do aggregate, envelope com payload versionado (um mapper por evento), entrega pelo River com um job por evento e assinante, worker dentro da API. O único assinante ainda é o de log | `feat/event-outbox` |
 | 7 | Agentes e sugestões de organização | Contexto `agents`: aggregate `Suggestion`, cadastro de agentes, port `Reasoning` com a implementação por regra, assinante da fila, expiração, rotas. Primeiro agente: relato de retorno abaixo do CDI | `feat/agent-suggestions` |
 | 8 | Agente de alocação, desligado | Agente de natureza `investment_advice` que lê o desvio de alocação, registrado só com `ALLOCATION_SUGGESTION` ligada. Teste nos dois estados da chave | `feat/agent-allocation` |
+| 9 | Texto da sugestão por modelo, desligado | Adapter do OpenRouter atrás de um port do `agents`, ligado só com `AGENT_REASONING=llm`. A regra continua decidindo, o modelo só redige, e a guarda do domínio devolve o texto da regra quando o modelo falha ou foge do limite | `feat/agent-llm` |
 
 Cada fatia fecha com `make check` verde (testes com `-race`, com e sem `devauth`, gofmt, vet e govulncheck) e com o `TestContract` intacto: as rotas novas não mudam nenhuma resposta gravada.
 
@@ -388,6 +389,34 @@ A fatia 6 traz para o `src/` o desenho que o `deprecated/` já provou (`deprecat
 
 O assinante dos agentes é fino: traduz o envelope para `agent.Fact`, pergunta ao `Reasoning` do agente e, havendo proposta, chama o caso de uso `suggestaction`. A expiração é um job periódico do River que chama `expiresuggestions`. A listagem também não mostra como aberta a sugestão vencida.
 
+### O modelo de linguagem
+
+O pedido de 12/12/2026 trocou a Anthropic pelo OpenRouter, que fala o formato da OpenAI. A fatia 9 entrega o adapter, **desligado por padrão**: o raciocínio continua por regra.
+
+```mermaid
+flowchart LR
+  F[Fact] --> R[Regra do agente<br/>decide se sugere, a ação e os pontos conferidos]
+  R -->|há proposta, natureza organization| W[Wording<br/>port do agents]
+  W --> O[OpenRouter]
+  O --> G{Guarda do domínio}
+  G -->|passou| T[Texto do modelo]
+  G -->|falhou, demorou ou estourou o limite| X[Texto da regra]
+```
+
+- **A regra decide, o modelo redige.** `agent.Wording` é o port. O decorador de `Reasoning` chama a regra e, havendo proposta de natureza `organization`, pede a redação. Proposta de consultoria nunca vai ao modelo.
+- **Guarda no domínio.** O texto do modelo só entra se: não estiver vazio, couber no tamanho, não usar vocabulário de recomendação (comprar, vender, investir, resgatar, aplicar, recomendar e as suas flexões) e todo número citado for um dos pontos conferidos. Fora disso, vale o texto da regra, e a sugestão nasce do mesmo jeito.
+- **O que sai.** Só os pontos conferidos (percentuais e datas). Nenhum id, nome, instituição ou valor em reais.
+- **Custo**, pela regra do Luigi de 11/12/2026: modelo padrão `google/gemma-4-31b-it:free`, reserva `mistralai/mistral-nemo`, 300 tokens por resposta e 20 chamadas por subida da API.
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `AGENT_REASONING` | `rules` | `llm` liga a redação pelo modelo e exige `OPENROUTER_API_KEY`. Outro valor faz a API recusar a subida |
+| `OPENROUTER_API_KEY` | vazio | Só lida do ambiente. Nunca em arquivo versionado nem em log |
+| `OPENROUTER_MODEL` | `google/gemma-4-31b-it:free` | O modelo |
+| `OPENROUTER_FALLBACK_MODEL` | `mistralai/mistral-nemo` | Usado quando o padrão falha |
+| `OPENROUTER_CALL_LIMIT` | `20` | Chamadas por subida da API |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Trocado nos testes, que não chamam a rede |
+
 ## Fora deste plano
 
 - **Tela.** O MVP é a API. Não há front neste repo.
@@ -395,7 +424,6 @@ O assinante dos agentes é fino: traduz o envelope para `agent.Fact`, pergunta a
 - **Sincronização agendada e webhook.** A sincronização é pedida pela rota. Sem agendador, o retorno só tem a resolução das sincronizações que o usuário pediu.
 - **Quantidade de cotas e preço.** O retorno usa só o valor da posição.
 - **Câmbio.** Posição em outra moeda é guardada e listada, e fica fora do retorno e da taxa. A resposta diz quantas ficaram de fora.
-- **Raciocínio por modelo de linguagem.** O port `Reasoning` nasce com a implementação por regra. O adapter de LLM fica para depois. Em 11/12/2026 o arquivo `ANTHROPIC_API_KEY` não existia no cofre do agente (lá só há as chaves da Pluggy e a do OpenRouter). Quando existir, o adapter lê a chave do ambiente, do mesmo jeito da Pluggy, e usa o modelo Claude mais recente.
 - **Acompanhamento da bolsa.** Contexto futuro, sem código agora: um bounded context de dados de mercado (`marketdata`: cotação, índice, provento, fato relevante) que publica os seus eventos na mesma fila. Os agentes reagem a eles como reagem aos do `portfolio`, e nenhum tipo de lá entra no `agents`: o evento chega pelo envelope. Agente que cruza cotação com carteira para dizer o que fazer com um ativo é consultoria e nasce atrás da chave.
 - **Agentes que dependem do `ledger`.** Categorizar, reconciliar e alerta de orçamento precisam de eventos que o `ledger` do `src/` não publica e de orçamento, que não existe. Eles estão no catálogo da seção "Time de agentes" e entram quando o `ledger` publicar no outbox.
 - **Execução da ação aceita.** Aceitar grava a resposta. A ação é sempre algo que o próprio usuário faz no app (abrir o relato, conectar uma conta). Nenhum agente executa nada em nome dele.
@@ -416,4 +444,6 @@ Cada uma tem a recomendação que as fatias seguem. Todas são reversíveis.
 10. **Janela e gatilho do relato abaixo do CDI.** Recomendação seguida: 30 dias corridos, qualquer retorno abaixo do CDI do período, e no máximo uma sugestão aberta por vez. Sem margem, a sugestão pode aparecer por diferença de centavos. O número é do cadastro do agente.
 11. **Relato de retorno abaixo do CDI é mesmo organização?** O pedido diz que sim. A recomendação seguida é manter o texto como relato, sem citar posição. Vale entrar na lista do parecer jurídico.
 12. **River no `src/`.** O `src/` nasceu com poucas dependências, e o River traz as tabelas e o worker dele. Recomendação seguida: usar o River, que o pedido cita e que o `deprecated/` já usa.
-13. **Chave do modelo.** O arquivo `ANTHROPIC_API_KEY` não existia em 11/12/2026. O adapter de LLM fica para depois, e nenhuma fatia desta rodada chama um modelo.
+13. **O que o modelo pode fazer.** Recomendação seguida: o modelo só redige o texto de uma sugestão que a regra já decidiu, e só de agente de organização. Deixar o modelo decidir se sugere, ou redigir consultoria, fica para uma decisão do Luigi.
+14. **Dado que sai para o OpenRouter.** Recomendação seguida: só os pontos conferidos da sugestão (percentuais e datas). Nenhum id, nome, instituição ou valor em reais. O modelo gratuito pode guardar o que recebe.
+15. **Limite de 20 chamadas.** A regra de custo fala em 20 chamadas por execução. Recomendação seguida: 20 por subida da API, configurável. Passou disso, vale o texto da regra.
