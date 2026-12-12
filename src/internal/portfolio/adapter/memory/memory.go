@@ -4,9 +4,11 @@ package memory
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared/events"
@@ -134,4 +136,55 @@ func (d *Dispatcher) Names() []string {
 		names = append(names, e.Name())
 	}
 	return names
+}
+
+type FeeAssessments struct {
+	mutex    sync.Mutex
+	mementos []fee.Memento
+}
+
+func (r *FeeAssessments) Add(_ context.Context, a *fee.Assessment) error {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	m := a.Memento()
+	if slices.ContainsFunc(r.mementos, func(stored fee.Memento) bool { return sameSemester(stored, m) }) {
+		return fee.ErrAlreadyAssessed
+	}
+	r.mementos = append(r.mementos, m)
+	slices.SortFunc(r.mementos, func(a, b fee.Memento) int { return strings.Compare(a.Semester.Code(), b.Semester.Code()) })
+	return nil
+}
+
+func sameSemester(a, b fee.Memento) bool {
+	return a.Investor == b.Investor && a.Semester == b.Semester
+}
+
+func (r *FeeAssessments) ByInvestor(_ context.Context, investor shared.InvestorID) (fee.Assessments, error) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	var found []*fee.Assessment
+	for _, stored := range r.mementos {
+		if stored.Investor != investor {
+			continue
+		}
+		assessment, err := fee.FromMemento(stored)
+		if err != nil {
+			return fee.Assessments{}, err
+		}
+		found = append(found, assessment)
+	}
+	return fee.NewAssessments(found...), nil
+}
+
+func (r *FeeAssessments) Latest(ctx context.Context, investor shared.InvestorID) (*fee.Assessment, error) {
+	assessments, err := r.ByInvestor(ctx, investor)
+	if err != nil {
+		return nil, err
+	}
+	var latest *fee.Assessment
+	assessments.Each(func(a *fee.Assessment) { latest = a })
+	if latest == nil {
+		return nil, fee.ErrNoAssessment
+	}
+	return latest, nil
 }

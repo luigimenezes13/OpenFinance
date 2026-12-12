@@ -31,3 +31,5 @@ func (a Assessments) Each(visit func(*Assessment)) {
 		visit(item)
 	}
 }
+
+func (a Assessments) Count() int { return len(a.items) }
