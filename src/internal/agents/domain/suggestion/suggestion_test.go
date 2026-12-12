@@ -40,12 +40,12 @@ func TestSuggest(t *testing.T) {
 		}
 	})
 	t.Run("should ask the policy before suggesting investment advice", func(t *testing.T) {
-		if _, err := suggest(suggestion.InvestmentAdvice, adviceEnabled{}); err != nil {
+		if _, err := suggest(suggestion.InvestmentAdvice, suggestion.AdviceToOperator{}); err != nil {
 			t.Errorf("Suggest(advice) error = %v, want nil with a policy that allows it", err)
 		}
 	})
 	t.Run("should always allow organization", func(t *testing.T) {
-		for _, policy := range []suggestion.AdvicePolicy{suggestion.AdviceDisabled{}, adviceEnabled{}} {
+		for _, policy := range []suggestion.AdvicePolicy{suggestion.AdviceDisabled{}, suggestion.AdviceToOperator{}} {
 			if _, err := suggest(suggestion.Organization, policy); err != nil {
 				t.Errorf("Suggest(organization, %T) error = %v, want nil", policy, err)
 			}

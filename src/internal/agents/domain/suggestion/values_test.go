@@ -71,24 +71,22 @@ func TestNatureOf(t *testing.T) {
 	})
 }
 
-func TestAdviceDisabled(t *testing.T) {
-	t.Run("should never allow advice", func(t *testing.T) {
-		if (suggestion.AdviceDisabled{}).AllowsAdvice() {
-			t.Error("AdviceDisabled allows advice")
-		}
-	})
+func TestAdvicePolicy(t *testing.T) {
 	tests := []struct {
-		name   string
-		nature suggestion.Nature
-		want   bool
+		name         string
+		policy       suggestion.AdvicePolicy
+		organization bool
+		advice       bool
 	}{
-		{"should permit organization", suggestion.Organization, true},
-		{"should refuse investment advice", suggestion.InvestmentAdvice, false},
+		{"should permit organization and refuse investment advice while advice is disabled", suggestion.AdviceDisabled{}, true, false},
+		{"should permit organization and investment advice to the operator", suggestion.AdviceToOperator{}, true, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.nature.PermittedBy(suggestion.AdviceDisabled{}); got != tt.want {
-				t.Errorf("%v.PermittedBy(AdviceDisabled) = %v, want %v", tt.nature, got, tt.want)
+			got := []bool{suggestion.Organization.PermittedBy(tt.policy), suggestion.InvestmentAdvice.PermittedBy(tt.policy), tt.policy.AllowsAdvice()}
+			want := []bool{tt.organization, tt.advice, tt.advice}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("%T permits (-want +got):\n%s", tt.policy, diff)
 			}
 		})
 	}
