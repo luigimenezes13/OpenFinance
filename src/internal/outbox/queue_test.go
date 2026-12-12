@@ -26,9 +26,10 @@ var (
 )
 
 type harness struct {
-	db     *sql.DB
-	queue  *outbox.Queue
-	writer *outbox.Writer
+	db            *sql.DB
+	queue         *outbox.Queue
+	writer        *outbox.Writer
+	subscriptions *outbox.Subscriptions
 }
 
 func newHarness(t *testing.T, subscribers ...outbox.Subscriber) harness {
@@ -46,7 +47,7 @@ func newHarness(t *testing.T, subscribers ...outbox.Subscriber) harness {
 	if err != nil {
 		t.Fatalf("NewQueue() error = %v", err)
 	}
-	return harness{db: db, queue: queue, writer: queue.Writer(probeMappers(t))}
+	return harness{db: db, queue: queue, writer: queue.Writer(probeMappers(t)), subscriptions: subscriptions}
 }
 
 func (h harness) change(ctx context.Context, label string, after error, recorded ...outbox.Event) error {
@@ -271,6 +272,68 @@ func TestQueue(t *testing.T) {
 
 		if !errors.Is(err, outbox.ErrUnknownSubscriber) {
 			t.Errorf("Work() error = %v, want %v", err, outbox.ErrUnknownSubscriber)
+		}
+	})
+}
+
+func TestSubscriptionsSubscribe(t *testing.T) {
+	t.Run("should deliver to a subscriber that joined after the queue was built and before it started", func(t *testing.T) {
+		h := newHarness(t)
+		late := newSpy(false)
+		if err := h.subscriptions.Subscribe(late.subscriber("late")); err != nil {
+			t.Fatalf("Subscribe() error = %v", err)
+		}
+		h.start(t)
+
+		if err := h.change(t.Context(), "first", nil, probeHappened{label: "first"}); err != nil {
+			t.Fatalf("change error = %v", err)
+		}
+		late.await(t, 1)
+
+		if got := late.deliveries()[0].Name; got != "ProbeHappened" {
+			t.Errorf("delivered %s, want ProbeHappened", got)
+		}
+	})
+	t.Run("should refuse a second subscriber with a name already taken", func(t *testing.T) {
+		h := newHarness(t, newSpy(false).subscriber("audit"))
+
+		if err := h.subscriptions.Subscribe(newSpy(false).subscriber("audit")); !errors.Is(err, outbox.ErrDuplicateSubscriber) {
+			t.Errorf("Subscribe() error = %v, want %v", err, outbox.ErrDuplicateSubscriber)
+		}
+	})
+}
+
+func TestQueueEvery(t *testing.T) {
+	t.Run("should run a periodic task as soon as the queue starts", func(t *testing.T) {
+		h := newHarness(t)
+		ran := make(chan struct{}, 10)
+		if err := h.queue.Every("probe.sweep", time.Hour, func(context.Context) error { ran <- struct{}{}; return nil }); err != nil {
+			t.Fatalf("Every() error = %v", err)
+		}
+		h.start(t)
+
+		select {
+		case <-ran:
+		case <-time.After(deliveryTimeout):
+			t.Fatal("the periodic task never ran")
+		}
+	})
+	t.Run("should refuse two periodic tasks with the same name", func(t *testing.T) {
+		h := newHarness(t)
+		task := func(context.Context) error { return nil }
+		if err := h.queue.Every("probe.sweep", time.Hour, task); err != nil {
+			t.Fatalf("Every() error = %v", err)
+		}
+
+		if err := h.queue.Every("probe.sweep", time.Hour, task); !errors.Is(err, outbox.ErrDuplicateTask) {
+			t.Errorf("Every() error = %v, want %v", err, outbox.ErrDuplicateTask)
+		}
+	})
+	t.Run("should fail a run of a task it does not know, so River tries it again", func(t *testing.T) {
+		h := newHarness(t)
+
+		if err := outbox.WorkTask(t.Context(), h.queue, "probe.unknown"); !errors.Is(err, outbox.ErrUnknownTask) {
+			t.Errorf("Work() error = %v, want %v", err, outbox.ErrUnknownTask)
 		}
 	})
 }

@@ -40,14 +40,18 @@ type Subscriptions struct {
 func NewSubscriptions(subscribers ...Subscriber) (*Subscriptions, error) {
 	subscriptions := &Subscriptions{byName: map[string]Receiver{}, byEventName: map[string][]string{}}
 	for _, subscriber := range subscribers {
-		if err := subscriptions.subscribe(subscriber); err != nil {
+		if err := subscriptions.Subscribe(subscriber); err != nil {
 			return nil, err
 		}
 	}
 	return subscriptions, nil
 }
 
-func (s *Subscriptions) subscribe(subscriber Subscriber) error {
+// Subscribe adds a subscriber to subscriptions a queue was already built
+// with, for a subscriber that needs the writer of that queue to do its work.
+// Subscribe before the queue starts: the subscriptions are only read while it
+// runs.
+func (s *Subscriptions) Subscribe(subscriber Subscriber) error {
 	if subscriber.Name == "" || subscriber.Receive == nil {
 		return fmt.Errorf("%w: %q", ErrIncompleteSubscriber, subscriber.Name)
 	}
