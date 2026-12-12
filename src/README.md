@@ -33,7 +33,7 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 |---|---|---|
 | `DATABASE_URL` | sim | Postgres. Os alvos do `make` apontam para o banco local |
 | `GOOGLE_CLIENT_ID` | sim | Audience esperada nos ID tokens |
-| `OPENFINANCE_PROVIDER` | sim | `mock` ou `pluggy`. Não tem valor padrão, para o mock nunca passar por dinheiro de verdade. Os alvos do `make` passam `mock` |
+| `OPENFINANCE_PROVIDER` | sim | `mock` ou `pluggy`. Não tem valor padrão, para o mock nunca passar por dinheiro de verdade. Os alvos do `make` passam `mock`. Com `pluggy`, as rotas da carteira respondem 501 `investments_unavailable` até a Pluggy ler investimentos |
 | `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` | com `pluggy` | Exporte no shell, nunca em arquivo |
 | `PLUGGY_BASE_URL` | não | Padrão `https://api.pluggy.ai` |
 | `CORS_ALLOWED_ORIGINS` | não | Lista separada por vírgula. Vazia, nenhum cabeçalho CORS |
@@ -49,7 +49,10 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `internal/ledger` | Conta, categoria, transação e importação: a regra e o SQL |
 | `internal/user` | Usuário, entrada e verificação do token |
 | `internal/pluggy` | Cliente da Pluggy. Implementa `ledger.Provider` |
-| `internal/mockbank` | Provedor falso. Implementa `ledger.Provider` |
+| `internal/mockbank` | Provedor falso. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider` |
+| `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o port `institution.Provider` e os valores comuns (`Money`, `TypedID`). Não importa nada de fora dele |
+| `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar e consolidar. Só orquestra |
+| `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`), eventos no log (`eventlog`) e a versão em memória dos testes (`memory`) |
 | `internal/postgres` | Pool, migrations e o banco descartável dos testes |
 
 ## Regras que valem em todo o código
@@ -79,6 +82,19 @@ Todas as rotas `/v1` exigem `Authorization: Bearer <token>`.
 | GET | `/v1/transactions/{id}` | Detalhe |
 | PUT | `/v1/transactions/{id}/category` | Categorizar |
 | POST | `/v1/transactions/import` | Importar do provedor |
+| POST, GET | `/v1/portfolio/connections` | Conectar uma instituição (`item_id`), listar conexões |
+| POST | `/v1/portfolio/connections/{id}/synchronizations` | Sincronizar a conexão agora |
+| GET | `/v1/portfolio/holdings` | Carteira consolidada: posições e totais por instituição, por classe e por moeda |
+
+## Carteira de investimentos
+
+O `internal/portfolio` é o único contexto em camadas, como pede o plano do gestor de investimentos: `domain` tem a regra e os ports, `application` orquestra, `adapter` fala com o banco e o log. O resto do `src/` segue plano.
+
+- **A conexão** é o consentimento do investidor numa instituição, o `item` da Pluggy. Um item pertence a uma conexão só.
+- **A sincronização** consulta o provedor antes de abrir a transação, e grava todas as posições juntas. Sincronizar duas vezes no mesmo dia deixa uma foto por posição e nenhum movimento repetido.
+- **A foto da posição** guarda bruto, líquido e impostos de um dia. Os totais da carteira somam o líquido, e nunca somam moedas diferentes.
+- **Os eventos** (`InstitutionConnected`, `PositionRecorded`, `MovementRegistered`) vão para o log depois de gravados, sem valores em dinheiro.
+- Nada aqui compra, vende, move dinheiro, cobra ou promete retorno.
 
 ## Testes
 
