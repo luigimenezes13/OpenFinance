@@ -8,6 +8,7 @@ Etapa 2 da OS "OpenFinance vira gestor de investimentos", de 11/12/2026. Este do
 2. Mede o retorno da carteira contra o CDI. A Pluggy não entrega rentabilidade nem série histórica: o app guarda uma foto de cada posição a cada sincronização e calcula o retorno sozinho.
 3. Calcula a taxa sobre o ganho no molde da Res. CVM 175, Anexo I, art. 28, e nunca cobra. A chave da cobrança nasce desligada.
 4. Deixa prontos o perfil do investidor e a sugestão de alocação, atrás de uma chave desligada.
+5. Tem um time de agentes: cada agente reage a um evento da fila e sugere uma ação ao usuário, que aceita ou recusa. Sugestão de organização financeira fica ligada. Sugestão sobre comprar, vender ou alocar fica atrás da mesma chave desligada do item 4. O pedido entrou em 11/12/2026, depois das fatias 1 a 4, e está na seção "Time de agentes".
 
 Fica fora, por decisão do Luigi: ordem de compra ou venda, movimentação de dinheiro, promessa de retorno e cobrança real. Nenhuma fatia cria código para isso.
 
@@ -17,8 +18,11 @@ flowchart LR
   H --> R[Retorno ponderado<br/>pelo tempo]
   C[CDI<br/>Banco Central, série 12] --> R
   R --> F[Taxa calculada<br/>chave desligada]
-  H --> S[Sugestão de alocação<br/>chave desligada]
+  H --> S[Desvio de alocação<br/>chave desligada]
   I[Perfil do investidor] --> S
+  H -. evento na fila .-> A[Agentes<br/>sugerem uma ação]
+  S -. chave desligada .-> A
+  A --> U[Usuário<br/>aceita ou recusa]
 ```
 
 ## Onde o código mora
@@ -36,12 +40,14 @@ src/internal/portfolio/
     performance/   cálculo do retorno ponderado pelo tempo
     fee/           aggregate FeeAssessment, linha d'água, política de cobrança
     profile/       aggregate InvestorProfile
-    allocation/    sugestão de alocação por classe de ativo
+    allocation/    desvio de alocação por classe de ativo
   application/     um pacote por caso de uso
   adapter/
     persistence/   repositórios em Postgres
     eventlog/      Dispatcher que registra os eventos, um mapper por evento
     centralbank/   CDI pela API do Banco Central
+src/internal/agents/      contexto novo, na seção "Time de agentes"
+src/internal/outbox/      o outbox transacional e a entrega pelo River, fatia 6
 src/internal/pluggy/     ganha investments.go: implementa institution.Provider com o Client que já existe
 src/internal/mockbank/   ganha investments.go: o provedor falso de investimentos
 src/internal/api/        ganha portfolio.go: os handlers
@@ -72,7 +78,7 @@ Regras de dependência, as mesmas da nota `of-project_arch_decisions`:
 | Apuração | `fee.Assessment` | O cálculo da taxa de um semestre |
 | Linha d'água | `fee.HighWaterMark` | O nível que a carteira precisa superar para haver taxa |
 | Perfil | `profile.InvestorProfile` | Conservador, moderado ou arrojado, a partir do questionário |
-| Sugestão de alocação | `allocation.Suggestion` | Distância entre a carteira e a alocação alvo do perfil, por classe |
+| Desvio de alocação | `allocation.Drift` | Distância entre a carteira e a alocação alvo do perfil, por classe. Na rota o nome é "sugestão de alocação". No código o nome `Suggestion` fica só para a sugestão de ação do contexto `agents` |
 
 ## Aggregates
 
@@ -112,11 +118,11 @@ Raiz: `fee.Assessment`, uma por investidor e semestre (`fee.Semester`, de janeir
 
 Raiz: `profile.InvestorProfile`, um por investidor. Nasce das respostas do questionário (objetivo, situação financeira e conhecimento, Res. CVM 30, art. 3º) e tem validade: perfil com mais de 24 meses não serve para sugestão. Registra `InvestorProfileAssessed`.
 
-`allocation.Suggestion` não é aggregate: é o resultado de um cálculo do domínio sobre o perfil e a carteira. Ela fala de **classe de ativo**, nunca de um ativo, e não traz previsão de retorno.
+`allocation.Drift` não é aggregate: é o resultado de um cálculo do domínio sobre o perfil e a carteira. Ele fala de **classe de ativo**, nunca de um ativo, e não traz previsão de retorno.
 
 ## Eventos de domínio
 
-Todos são imutáveis, no passado, registrados só pela raiz. O caso de uso os publica pelo port `events.Dispatcher` depois de salvar. No MVP o `Dispatcher` grava os eventos no log estruturado, com um mapper por evento em `adapter/eventlog`. Não há outbox no `src/`: quando houver um consumidor de verdade, troca-se o adapter.
+Todos são imutáveis, no passado, registrados só pela raiz. O caso de uso os publica pelo port `events.Dispatcher` depois de salvar. Nas fatias 1 a 5 o `Dispatcher` grava os eventos no log estruturado, com um mapper por evento em `adapter/eventlog`. A fatia 6 troca esse adapter pelo outbox transacional, porque os agentes são o primeiro consumidor de verdade.
 
 | Evento | Raiz | Quando |
 |---|---|---|
@@ -170,7 +176,7 @@ taxa calculada = alíquota x excedente, arredondada para baixo, e zero se o exce
 | Variável | Padrão | Desligada | Ligada |
 |---|---|---|---|
 | `PERFORMANCE_FEE_CHARGING` | `off` | A apuração é calculada e guardada com valor devido zero | **Não liga por variável.** `on` faz o processo recusar a subida, com a mensagem de que a cobrança depende de decisão do Luigi e de parecer jurídico. Ligar é uma mudança de código: uma segunda `ChargingPolicy` e um adapter de cobrança, que não existem |
-| `ALLOCATION_SUGGESTION` | `off` | As rotas de perfil e de sugestão respondem 404 `feature_disabled` | As rotas respondem. Só o operador liga, e o README avisa que abrir para outra pessoa depende do parecer (Res. CVM 19) |
+| `ALLOCATION_SUGGESTION` | `off` | As rotas de perfil e de sugestão respondem 404 `feature_disabled`. Nenhum agente de natureza `investment_advice` é registrado, e o domínio recusa criar sugestão dessa natureza | As rotas respondem e os agentes de consultoria passam a sugerir. Só o operador liga, e o README avisa que abrir para outra pessoa depende do parecer (Res. CVM 19) |
 
 ## API
 
@@ -185,6 +191,9 @@ Todas as rotas exigem o mesmo `Authorization` das atuais. Dinheiro em centavos, 
 | POST, GET | `/v1/portfolio/fee-assessments` | Apurar um semestre fechado, listar | 4 |
 | PUT, GET | `/v1/portfolio/investor-profile` | Responder o questionário, ler o perfil | 5 |
 | GET | `/v1/portfolio/allocation-suggestion` | Sugestão por classe de ativo | 5 |
+| GET | `/v1/suggestions?status=` | As sugestões do usuário, com o agente, o porquê e o evento de origem | 7 |
+| POST | `/v1/suggestions/{id}/acceptance` | Aceitar | 7 |
+| POST | `/v1/suggestions/{id}/refusal` | Recusar | 7 |
 
 ## Banco
 
@@ -231,7 +240,25 @@ erDiagram
   portfolio_investor_profiles { uuid investor_id PK
     text risk_profile
     timestamptz assessed_at }
+  outbox_events { uuid id PK
+    text name
+    int version
+    jsonb payload
+    timestamptz occurred_at }
+  agent_suggestions { uuid id PK
+    uuid recipient_id
+    text agent
+    text nature
+    text action
+    uuid origin_event_id
+    text origin_event_name
+    text status
+    timestamptz expires_at
+    timestamptz answered_at }
+  outbox_events ||--o{ agent_suggestions : origina
 ```
+
+As tabelas do River (`river_job` e as outras) entram pela migration do próprio River, na fatia 6.
 
 ## Fatias
 
@@ -243,9 +270,123 @@ Uma PR por fatia. Como nada é mergeado nesta rodada e cada fatia usa o código 
 | 2 | Investimentos pela Pluggy | `pluggy` implementa `institution.Provider`: `/items/{id}`, `/v2/investments`, `/v2/investments/{id}/transactions`. Teste contra a sandbox | `feat/portfolio-pluggy` |
 | 3 | Retorno contra o CDI | Port `Benchmark`, adapter do Banco Central com tabela, cálculo do retorno ponderado pelo tempo, rota de performance | `feat/portfolio-performance` |
 | 4 | Taxa calculada e desligada | `fee.Assessment`, linha d'água, `ChargingDisabled`, chave `PERFORMANCE_FEE_CHARGING`, rotas | `feat/portfolio-fee` |
-| 5 | Perfil e sugestão, desligados | `InvestorProfile`, `allocation.Suggestion`, chave `ALLOCATION_SUGGESTION`, rotas | `feat/portfolio-allocation` |
+| 5 | Perfil e sugestão, desligados | `InvestorProfile`, `allocation.Drift`, chave `ALLOCATION_SUGGESTION`, rotas | `feat/portfolio-allocation` |
+| 6 | Outbox no `src/` | Evento gravado na mesma transação do aggregate, envelope com payload versionado (um mapper por evento), entrega pelo River com um job por evento e assinante, worker dentro da API. O único assinante ainda é o de log | `feat/event-outbox` |
+| 7 | Agentes e sugestões de organização | Contexto `agents`: aggregate `Suggestion`, cadastro de agentes, port `Reasoning` com a implementação por regra, assinante da fila, expiração, rotas. Primeiro agente: relato de retorno abaixo do CDI | `feat/agent-suggestions` |
+| 8 | Agente de alocação, desligado | Agente de natureza `investment_advice` que lê o desvio de alocação, registrado só com `ALLOCATION_SUGGESTION` ligada. Teste nos dois estados da chave | `feat/agent-allocation` |
 
 Cada fatia fecha com `make check` verde (testes com `-race`, com e sem `devauth`, gofmt, vet e govulncheck) e com o `TestContract` intacto: as rotas novas não mudam nenhuma resposta gravada.
+
+## Time de agentes
+
+Pedido do Luigi de 11/12/2026: os eventos da fila acionam agentes, e cada agente sugere uma ação ao usuário, que aceita ou recusa.
+
+### De onde vem o desenho
+
+O desenho segue a Central dos agentes do MktLab, que o Luigi mapeou em 04/12/2026 (`~/OpenBot/Shared/time/dominio-central-dos-agentes.md`, com a construção em `~/vault/anexos/v4-backoffice-agent-boss/central-dos-agentes/`). O que vem de lá:
+
+| Na Central do MktLab | Aqui |
+|---|---|
+| O evento do serviço dono abre o pedido | O evento do outbox aciona o agente |
+| `DecisionRequest`: pedido de sim ou não, com identidade e estados | `Suggestion`: sugestão de ação, com identidade e estados |
+| `Opinion`: recomendação, porquê e pontos conferidos | `Rationale`: o porquê e os pontos conferidos, dentro da sugestão |
+| Processo é cadastro: agente novo não muda o domínio | `Agent` é cadastro: chave, evento a que reage, natureza e validade da sugestão |
+| `OpinionAuthor` atrás de um port, com regra antes de modelo | `Reasoning` atrás de um port, com regra antes de modelo |
+| O agente nunca assina: quem decide é uma pessoa | Só o destinatário aceita ou recusa |
+| Um pedido por processo e por assunto | Uma sugestão por agente e por evento de origem |
+| Parecer que falha: a mensagem é tentada de novo e depois vai para a fila morta | O job do River tenta de novo e depois fica `discarded` |
+| Proposta vence e some | Sugestão sem resposta expira |
+
+O que muda: lá a decisão aplica um efeito no serviço dono, com o token da pessoa. Aqui a sugestão aceita não executa nada, porque o limite da OS proíbe ordem e movimentação. E lá o pedido só vai para a fila com parecer, em dois passos. Aqui o agente só cria a sugestão quando tem o que sugerir, então não existe o estado "em preparo".
+
+### Onde o código mora
+
+```
+src/internal/outbox/        envelope, gravação na transação, entrega pelo River, assinantes
+src/internal/agents/
+  domain/
+    suggestion/   aggregate Suggestion + Repository + eventos
+    agent/        cadastro Agent, port Reasoning, Nature, AdvicePolicy
+  application/    um pacote por caso de uso: suggestaction, acceptsuggestion, declinesuggestion, expiresuggestions, listsuggestions
+  reasoning/
+    rules/        uma regra por agente, determinística
+  adapter/
+    persistence/  repositório em Postgres
+    subscriber/   assinante do outbox: traduz o envelope para o fato que o agente entende
+    portfolio/    leitura do `portfolio` (retorno, desvio) atrás de um port do `agents`
+```
+
+O `agents` não importa nenhum tipo do `portfolio`. O evento chega como envelope (nome, versão, payload JSON) e é traduzido na fronteira. O que o agente precisa ler além do evento (o retorno do período, o desvio de alocação) entra por um port do `agents`, e o adapter chama o caso de uso do `portfolio`.
+
+### Linguagem
+
+| Termo | No código | O que é |
+|---|---|---|
+| Agente | `agent.Agent` | O cadastro: a chave, o evento a que reage, a natureza do que sugere e a validade da sugestão |
+| Raciocínio | `agent.Reasoning` | O port que recebe o fato e devolve uma proposta de ação, ou nada |
+| Fato | `agent.Fact` | O evento que acionou o agente, já traduzido: id, nome, quando, de quem e os dados |
+| Sugestão | `suggestion.Suggestion` | Uma ação sugerida a um usuário, esperando a resposta dele |
+| Ação | `suggestion.Action` | O que o usuário é convidado a fazer, de uma lista fechada |
+| Porquê | `suggestion.Rationale` | O texto que o usuário lê e os pontos que o agente conferiu |
+| Origem | `suggestion.Origin` | O evento que originou a sugestão: id, nome e data |
+| Natureza | `agent.Nature` | `organization` ou `investment_advice` |
+| Resposta | `suggestion.Answer` | Aceita ou recusada, por quem e quando |
+
+### Aggregate Suggestion
+
+Raiz: `Suggestion`. Guarda o destinatário, o agente, a origem, a ação, o porquê, a natureza, a validade e a resposta.
+
+- `suggestion.Suggest(id, recipient, agent, origin, action, rationale, policy, now)` cria no estado `suggested` e registra `ActionSuggested`. A validade vem do cadastro do agente.
+- `Accept(by, now)` e `Decline(by, now)` gravam a resposta e registram `SuggestionAccepted` ou `SuggestionDeclined`.
+- `Expire(now)` registra `SuggestionExpired`.
+- Estados: `suggested` → `accepted`, `declined` ou `expired`. Os três finais não mudam mais. Cada estado é um tipo que sabe as transições que aceita, sem `switch` por status.
+- Invariantes:
+  - uma sugestão por agente e por evento de origem (índice único em `agent, origin_event_id`): evento entregue duas vezes não cria duas sugestões;
+  - uma sugestão aberta por agente e por destinatário para a mesma ação: o agente não repete o que ainda espera resposta;
+  - só o destinatário responde, uma vez, e só enquanto a sugestão está `suggested` e dentro da validade;
+  - o agente nunca responde nem expira por conta própria: a expiração é do relógio;
+  - sugestão de natureza `investment_advice` só nasce quando a `AdvicePolicy` permite. A única implementação é `AdviceDisabled`, que recusa sempre. É o mesmo molde da `ChargingDisabled` da taxa;
+  - a ação vem de uma lista fechada e nenhuma ação da lista é ordem, movimentação de dinheiro ou promessa de retorno. O porquê de um agente de organização não cita ativo para comprar ou vender.
+
+| Evento | Raiz | Quando |
+|---|---|---|
+| `ActionSuggested` | `Suggestion` | O agente sugeriu uma ação |
+| `SuggestionAccepted` | `Suggestion` | O usuário aceitou |
+| `SuggestionDeclined` | `Suggestion` | O usuário recusou |
+| `SuggestionExpired` | `Suggestion` | A validade passou sem resposta |
+
+### O limite regulatório
+
+Sugerir o que comprar, vender ou como alocar é consultoria de valores mobiliários (Res. CVM 19). A natureza do agente decide de que lado ele fica:
+
+| Natureza | Exemplos | Estado |
+|---|---|---|
+| `organization` | Conectar uma conta, categorizar, reconciliar, alerta de orçamento, relato de retorno abaixo do CDI | Ligada. Diz o que aconteceu e convida a olhar. Nunca diz o que comprar |
+| `investment_advice` | Rebalancear por classe, reduzir ou aumentar exposição | Atrás de `ALLOCATION_SUGGESTION`, desligada |
+
+São duas travas para a consultoria. Com a chave desligada, o agente não é registrado e não assina a fila. E o domínio recusa criar a sugestão, com a `AdviceDisabled`.
+
+O relato de retorno abaixo do CDI é organização enquanto for um relato: "nos últimos 30 dias a carteira rendeu X e o CDI rendeu Y", com a ação de abrir o relatório. Ele não aponta a posição a trocar.
+
+### Catálogo de agentes
+
+| Agente | Reage a | Sugere | Natureza | Fatia |
+|---|---|---|---|---|
+| `benchmark-watcher` | `PositionRecorded` | Abrir o relato de retorno, quando a carteira ficou abaixo do CDI na janela | `organization` | 7 |
+| `allocation-reviewer` | `PositionRecorded`, `InvestorProfileAssessed` | Rever a alocação por classe, quando o desvio passa do limite | `investment_advice` | 8, desligado |
+| `connection-keeper` | Evento de conexão vencida ou sem sincronizar | Reconectar ou sincronizar a instituição | `organization` | Depois: precisa de agendador |
+| `categorizer`, `reconciler`, `budget-watcher` | Eventos do `ledger` | Categorizar, reconciliar, olhar o orçamento | `organization` | Depois: o `ledger` não publica eventos |
+
+### A fila
+
+A fatia 6 traz para o `src/` o desenho que o `deprecated/` já provou (`deprecated/docs/superpowers/specs/2026-11-04-outbox-design.md`):
+
+- o evento é gravado na mesma transação do aggregate, e o caso de uso é o dono da transação;
+- envelope com nome, versão e payload JSON, um mapper por evento. O consumidor não importa tipo do produtor;
+- o River entrega, com um job por evento e por assinante: cada assinante tem a sua repetição e o seu descarte;
+- o worker roda dentro da API, sem `LISTEN/NOTIFY`.
+
+O assinante dos agentes é fino: traduz o envelope para `agent.Fact`, pergunta ao `Reasoning` do agente e, havendo proposta, chama o caso de uso `suggestaction`. A expiração é um job periódico do River que chama `expiresuggestions`. A listagem também não mostra como aberta a sugestão vencida.
 
 ## Fora deste plano
 
@@ -254,7 +395,10 @@ Cada fatia fecha com `make check` verde (testes com `-race`, com e sem `devauth`
 - **Sincronização agendada e webhook.** A sincronização é pedida pela rota. Sem agendador, o retorno só tem a resolução das sincronizações que o usuário pediu.
 - **Quantidade de cotas e preço.** O retorno usa só o valor da posição.
 - **Câmbio.** Posição em outra moeda é guardada e listada, e fica fora do retorno e da taxa. A resposta diz quantas ficaram de fora.
-- **Time de agentes e acompanhamento da bolsa.** A OS registrou esse pedido às 22h10 de 11/12, depois de aberta esta etapa. Ele não está neste plano. Os eventos de domínio acima são o ponto de costura: um agente que sugere ação reage a `PositionRecorded` ou a um retorno abaixo do CDI. Vale notar que o outbox com River só existe no `deprecated/`. O `src/` não tem fila.
+- **Raciocínio por modelo de linguagem.** O port `Reasoning` nasce com a implementação por regra. O adapter de LLM fica para depois. Em 11/12/2026 o arquivo `ANTHROPIC_API_KEY` não existia no cofre do agente (lá só há as chaves da Pluggy e a do OpenRouter). Quando existir, o adapter lê a chave do ambiente, do mesmo jeito da Pluggy, e usa o modelo Claude mais recente.
+- **Acompanhamento da bolsa.** Contexto futuro, sem código agora: um bounded context de dados de mercado (`marketdata`: cotação, índice, provento, fato relevante) que publica os seus eventos na mesma fila. Os agentes reagem a eles como reagem aos do `portfolio`, e nenhum tipo de lá entra no `agents`: o evento chega pelo envelope. Agente que cruza cotação com carteira para dizer o que fazer com um ativo é consultoria e nasce atrás da chave.
+- **Agentes que dependem do `ledger`.** Categorizar, reconciliar e alerta de orçamento precisam de eventos que o `ledger` do `src/` não publica e de orçamento, que não existe. Eles estão no catálogo da seção "Time de agentes" e entram quando o `ledger` publicar no outbox.
+- **Execução da ação aceita.** Aceitar grava a resposta. A ação é sempre algo que o próprio usuário faz no app (abrir o relato, conectar uma conta). Nenhum agente executa nada em nome dele.
 
 ## Perguntas abertas
 
@@ -267,3 +411,9 @@ Cada uma tem a recomendação que as fatias seguem. Todas são reversíveis.
 5. **Conexão por `item_id` solto.** Quem souber o `item_id` de outra pessoa poderia conectá-lo. O id é um UUID que só o widget devolve, e o índice único impede duas conexões no mesmo item. Com o front, a conexão deve passar a exigir o connect token emitido para o usuário.
 6. **Consentimento para usar o dado na cobrança.** A Res. Conjunta 1/2020 pede finalidade determinada. O MVP não cobra, então não pede esse consentimento. Entra na lista do parecer.
 7. **Perfil com 24 meses de validade.** A Res. CVM 30 pede perfil atualizado, sem que este plano tenha conferido o prazo no texto. O número é um parâmetro do domínio.
+8. **Sugestão aceita não executa nada.** Na Central do MktLab a decisão aplica um efeito. Aqui a recomendação seguida é parar na resposta gravada, porque o limite da OS proíbe ordem e movimentação. Ações internas e sem dinheiro (sincronizar uma conexão) podem passar a rodar no aceite depois.
+9. **Validade da sugestão.** Recomendação seguida: 7 dias, como valor do cadastro de cada agente.
+10. **Janela e gatilho do relato abaixo do CDI.** Recomendação seguida: 30 dias corridos, qualquer retorno abaixo do CDI do período, e no máximo uma sugestão aberta por vez. Sem margem, a sugestão pode aparecer por diferença de centavos. O número é do cadastro do agente.
+11. **Relato de retorno abaixo do CDI é mesmo organização?** O pedido diz que sim. A recomendação seguida é manter o texto como relato, sem citar posição. Vale entrar na lista do parecer jurídico.
+12. **River no `src/`.** O `src/` nasceu com poucas dependências, e o River traz as tabelas e o worker dele. Recomendação seguida: usar o River, que o pedido cita e que o `deprecated/` já usa.
+13. **Chave do modelo.** O arquivo `ANTHROPIC_API_KEY` não existia em 11/12/2026. O adapter de LLM fica para depois, e nenhuma fatia desta rodada chama um modelo.
