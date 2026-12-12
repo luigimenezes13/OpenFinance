@@ -78,26 +78,7 @@ func (c *Client) transactions(ctx context.Context, accountID string, since time.
 	if !since.IsZero() {
 		q.Set("dateFrom", since.Format(time.DateOnly))
 	}
-
-	var list []transaction
-	seen := map[string]bool{}
-	for next := "?" + q.Encode(); next != ""; {
-		if seen[next] {
-			return nil, errors.New("pluggy: list transactions: repeated cursor")
-		}
-		seen[next] = true
-
-		var page struct {
-			Results []transaction `json:"results"`
-			Next    string        `json:"next"` // null on the last page
-		}
-		if err := c.get(ctx, "/v2/transactions"+next, &page); err != nil {
-			return nil, err
-		}
-		list = append(list, page.Results...)
-		next = page.Next
-	}
-	return list, nil
+	return allPages[transaction](ctx, c, "/v2/transactions", q)
 }
 
 // providerError turns a failure of the request into an error of ledger. The
