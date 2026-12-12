@@ -225,13 +225,13 @@ func TestLoadConfigAgentReasoning(t *testing.T) {
 			map[string]string{
 				"AGENT_REASONING":           "llm",
 				"OPENROUTER_API_KEY":        fakeKey,
-				"OPENROUTER_MODEL":          "meta-llama/llama-4:free",
-				"OPENROUTER_FALLBACK_MODEL": "qwen/qwen3",
+				"OPENROUTER_MODEL":          "example/primary-model-of-the-test",
+				"OPENROUTER_FALLBACK_MODEL": "example/fallback-model-of-the-test",
 				"OPENROUTER_CALL_LIMIT":     "5",
 				"OPENROUTER_BASE_URL":       "http://127.0.0.1:9997",
 			},
 			agentReasoningConfig{name: "llm", openRouter: openRouterConfig{
-				settings:  openrouter.Settings{BaseURL: "http://127.0.0.1:9997", Key: fakeKey, Model: "meta-llama/llama-4:free", FallbackModel: "qwen/qwen3"},
+				settings:  openrouter.Settings{BaseURL: "http://127.0.0.1:9997", Key: fakeKey, Model: "example/primary-model-of-the-test", FallbackModel: "example/fallback-model-of-the-test"},
 				callLimit: 5,
 			}},
 		},
