@@ -90,3 +90,25 @@ func TestNewDailyRates(t *testing.T) {
 		}
 	})
 }
+
+func TestDailyRatesScaledFactor(t *testing.T) {
+	tests := []struct {
+		name  string
+		share shared.Rate
+		from  shared.Date
+		to    shared.Date
+		want  shared.Rate
+	}{
+		{"should compound 110% of each day: 1.0011 x 1.0022 x 1.0033 = 1.00662638...", rate(11, 10), day(time.December, 2), day(time.December, 7), rate(1001100000, 1_000_000_000).Multiply(rate(10022, 10000)).Multiply(rate(10033, 10000))},
+		{"should be the factor itself at 100%", rate(1, 1), day(time.December, 2), day(time.December, 7), rate(1006011006, 1_000_000_000)},
+		{"should leave the first day out and take the last in", rate(2, 1), day(time.December, 3), day(time.December, 4), rate(1004, 1000)},
+		{"should be 1 over no published day", rate(11, 10), day(time.December, 4), day(time.December, 6), rate(1, 1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := published().ScaledFactor(tt.share, tt.from, tt.to); !got.Equal(tt.want) {
+				t.Errorf("ScaledFactor(%v, %v, %v) = %v, want %v", tt.share, tt.from, tt.to, got.Ratio(), tt.want.Ratio())
+			}
+		})
+	}
+}

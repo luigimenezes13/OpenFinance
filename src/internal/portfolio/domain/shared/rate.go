@@ -10,7 +10,10 @@ import (
 
 var ErrRate = errors.New("taxa inválida")
 
-var decimalText = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+var (
+	decimalText  = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+	fractionText = regexp.MustCompile(`^-?[0-9]+(/[0-9]*[1-9][0-9]*)?$`)
+)
 
 const ratePlaces = 8
 
@@ -56,6 +59,16 @@ func ParsePercentage(text string) (Rate, error) {
 	return rate.Multiply(Rate{ratio: onePercent}), nil
 }
 
+// ParseExactRate reads the exact form that Exact writes, such as "11/10" or
+// "2".
+func ParseExactRate(text string) (Rate, error) {
+	if !fractionText.MatchString(text) {
+		return Rate{}, fmt.Errorf("%w: %q", ErrRate, text)
+	}
+	ratio, _ := new(big.Rat).SetString(text)
+	return Rate{ratio: ratio}, nil
+}
+
 func (r Rate) Add(other Rate) Rate {
 	return Rate{ratio: new(big.Rat).Add(r.value(), other.value())}
 }
@@ -68,7 +81,24 @@ func (r Rate) Multiply(other Rate) Rate {
 	return Rate{ratio: new(big.Rat).Mul(r.value(), other.value())}
 }
 
+func (r Rate) Divide(divisor Rate) (Rate, error) {
+	if divisor.value().Sign() == 0 {
+		return Rate{}, fmt.Errorf("%w: divisão por zero", ErrRate)
+	}
+	return Rate{ratio: new(big.Rat).Quo(r.value(), divisor.value())}, nil
+}
+
 func (r Rate) Equal(other Rate) bool { return r.value().Cmp(other.value()) == 0 }
+
+func (r Rate) IsGreaterThan(other Rate) bool { return r.value().Cmp(other.value()) > 0 }
+
+func (r Rate) IsLessThan(other Rate) bool { return r.value().Cmp(other.value()) < 0 }
+
+func (r Rate) IsPositive() bool { return r.value().Sign() > 0 }
+
+// Exact writes the rate as a fraction in lowest terms, such as "11/10", or as
+// a whole number, such as "2", so it can be stored and read back unchanged.
+func (r Rate) Exact() string { return r.value().RatString() }
 
 // Ratio returns a copy, so the caller cannot change the rate.
 func (r Rate) Ratio() *big.Rat { return new(big.Rat).Set(r.value()) }
