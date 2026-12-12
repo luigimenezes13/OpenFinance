@@ -23,7 +23,7 @@ GOOGLE_CLIENT_ID=... docker compose --profile api up --build
 
 ### O banco é o mesmo do `deprecated/`
 
-O container, o volume e o `financial_manager` são os mesmos. `make migrate` nunca apaga nada, e num banco que o `deprecated/` criou só acrescenta a tabela `schema_migrations`. Os dois binários funcionam sobre ele, e dá para voltar ao antigo a qualquer momento.
+O container, o volume e o `financial_manager` são os mesmos. `make migrate` nunca apaga nada. Num banco que o `deprecated/` criou, além das tabelas da carteira, acrescenta `schema_migrations`, `outbox_events` e a `river_migration`, que registra as versões da fila River que o `deprecated/` já tinha criado sem anotar. Os dois binários funcionam sobre ele, e dá para voltar ao antigo a qualquer momento.
 
 **Cuidado:** `make migrate-apply` e `make db-reset`, do `deprecated/`, apagam esse banco. Nenhum alvo do Makefile daqui apaga dado.
 
@@ -55,7 +55,8 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `internal/mockbank` | Provedor falso. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider`. O `CDI` dele é fixo e não sai da máquina |
 | `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o retorno ponderado pelo tempo (`performance`), o índice de referência e o port dele (`benchmark`), a apuração da taxa sobre o ganho (`fee`), o perfil de investidor (`profile`), o desvio da alocação por classe de ativo (`allocation`), o port `institution.Provider` e os valores comuns (`Money`, `Rate`, `TypedID`). Não importa nada de fora dele |
 | `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar, consolidar, medir o desempenho (`measureperformance`), apurar a taxa (`assessperformancefee`), listar as apurações (`listfeeassessments`), responder e ler o perfil (`assessinvestorprofile`, `readinvestorprofile`) e medir o desvio da alocação (`measureallocationdrift`). Só orquestra |
-| `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`, que também guarda as taxas do índice), o CDI do Banco Central (`centralbank`), eventos no log (`eventlog`) e a versão em memória dos testes (`memory`) |
+| `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`, que também guarda as taxas do índice), o CDI do Banco Central (`centralbank`), um mapper com payload versionado por evento (`eventmapper`) e a versão em memória dos testes (`memory`) |
+| `internal/outbox` | O outbox genérico: envelope, mappers, assinantes, o escritor que grava na transação e a fila River que entrega. Não sabe nada da carteira |
 | `internal/postgres` | Pool, migrations e o banco descartável dos testes |
 
 ## Regras que valem em todo o código
@@ -100,7 +101,7 @@ O `internal/portfolio` é o único contexto em camadas, como pede o plano do ges
 - **A conexão** é o consentimento do investidor numa instituição, o `item` da Pluggy. Um item pertence a uma conexão só.
 - **A sincronização** consulta o provedor antes de abrir a transação, e grava todas as posições juntas. Sincronizar duas vezes no mesmo dia deixa uma foto por posição e nenhum movimento repetido.
 - **A foto da posição** guarda bruto, líquido e impostos de um dia. Os totais da carteira somam o líquido, e nunca somam moedas diferentes.
-- **Os eventos** (`InstitutionConnected`, `PositionRecorded`, `MovementRegistered`, `PerformanceFeeAssessed`, `InvestorProfileAssessed`) vão para o log depois de gravados, sem valores em dinheiro e sem as respostas do questionário.
+- **Os eventos** (`InstitutionConnected`, `PositionRecorded`, `MovementRegistered`, `PerformanceFeeAssessed`, `InvestorProfileAssessed`) entram no outbox na mesma transação do aggregate e chegam ao log pela fila, sem valores em dinheiro e sem as respostas do questionário. Veja [Eventos: outbox e fila](#eventos-outbox-e-fila).
 - Nada aqui compra, vende, move dinheiro, cobra ou promete retorno.
 
 ### Retorno contra o CDI
@@ -203,6 +204,48 @@ curl -X POST localhost:8080/v1/portfolio/connections -H "Authorization: Bearer v
 
 O `item_id` sai do widget da Pluggy ou do painel da sandbox.
 
+## Eventos: outbox e fila
+
+Todo evento da carteira passa pelo outbox. O caso de uso abre a transação pelo port `events.UnitOfWork`, que mora no domínio, e grava o aggregate e os eventos dentro dela. Chamada de rede (Pluggy, Banco Central) acontece antes, fora da transação.
+
+Dentro da mesma transação, o `outbox.Writer`:
+
+1. sela cada evento num envelope: id (uuid v7), nome, versão, `occurred_at` e o payload JSON que o mapper dedicado do evento produz (`internal/portfolio/adapter/eventmapper`);
+2. grava os envelopes em `outbox_events`, num único `INSERT`;
+3. enfileira, com `InsertManyTx` do River, um job por par (evento, assinante), no queue `outbox` e com o kind `event_delivery`. O job é único por assinante e id do evento.
+
+Se o aggregate falha, nada do outbox fica. Se o outbox falha, o aggregate volta. Não há relay: o job nasce junto com o dado.
+
+O worker roda como goroutine dentro da API, só por polling (sem `LISTEN/NOTIFY`), e para junto com o servidor no desligamento. Ele lê o envelope de `outbox_events` pelo id que está no job e chama o assinante. O queue e o kind são diferentes dos do `deprecated/`, então o cliente River antigo nunca pega esses jobs.
+
+### Pelo menos uma vez
+
+A entrega é **pelo menos uma vez**. Um assinante que falha é tentado de novo pelo River, com espera crescente, sem atrasar os outros assinantes do mesmo evento. O mesmo envelope pode chegar mais de uma vez, por exemplo quando o processo cai depois de o assinante terminar e antes de o job ser marcado. Por isso todo `outbox.Subscriber` tem de aguentar o mesmo envelope repetido: use o `Envelope.ID` para não repetir efeito. Hoje o único assinante é o log estruturado (`log.domain_event`), para o qual repetir é inofensivo.
+
+Para um assinante novo, crie um `outbox.Subscriber` com nome, os nomes dos eventos que quer e a função `Receive`, e registre-o em `outbox.NewSubscriptions`, em `cmd/api/outbox.go`. Mudar o formato de um payload é criar uma versão nova no mapper.
+
+### Jobs descartados
+
+Depois das tentativas, o River marca o job como `discarded`. Para ver quais foram e de que evento:
+
+```sql
+SELECT j.id, j.args->>'subscriber' AS subscriber, e.name, e.version, e.occurred_at, j.attempt, j.errors
+FROM river_job j
+JOIN outbox_events e ON e.id = (j.args->>'event_id')::uuid
+WHERE j.queue = 'outbox' AND j.state = 'discarded'
+ORDER BY j.finalized_at DESC;
+```
+
+Corrigida a causa, para tentar de novo:
+
+```sql
+UPDATE river_job
+SET state = 'available', finalized_at = NULL, scheduled_at = now(), max_attempts = attempt + 1
+WHERE queue = 'outbox' AND state = 'discarded' AND id = <id do job>;
+```
+
+A `outbox_events` não tem limpeza automática.
+
 ## Testes
 
 ```sh
@@ -223,4 +266,6 @@ Para gravar de novo, suba o binário antigo como o job faz, num banco descartáv
 
 ## Migrations
 
-São arquivos SQL numerados em `internal/postgres/migrations/`, dentro do binário. Cada um roda uma vez, numa transação. Para criar a próxima, acrescente o número seguinte, como `0004_<nome>.sql`. A `0001` usa `IF NOT EXISTS` só porque também roda em banco que o `deprecated/` criou. As seguintes não precisam.
+São arquivos SQL numerados em `internal/postgres/migrations/`, dentro do binário. Cada um roda uma vez, numa transação. Para criar a próxima, acrescente o número seguinte, como `0004_<nome>.sql`. A `0001` usa `IF NOT EXISTS` só porque também roda em banco que o `deprecated/` criou. As seguintes não precisam. A `0006` cria a `outbox_events`.
+
+Depois dos arquivos, o mesmo caminho roda o migrador do River (`rivermigrate`), que cria as tabelas da fila. Se o banco já tem as tabelas que o `deprecated/` criou, mas sem a `river_migration`, ela é criada antes com as versões que o `deprecated/` aplicou, e o migrador segue a partir dali. Assim todo banco migrado, inclusive os dos testes, tem a fila.
