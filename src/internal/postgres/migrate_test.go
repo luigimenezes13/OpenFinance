@@ -17,7 +17,7 @@ import (
 func TestMigrate(t *testing.T) {
 	db := postgrestest.NewEmpty(t)
 
-	for _, want := range [][]string{{"0001_init.sql", "0002_portfolio.sql"}, nil} {
+	for _, want := range [][]string{{"0001_init.sql", "0002_portfolio.sql", "0003_benchmark_rates.sql"}, nil} {
 		got, err := postgres.Migrate(t.Context(), db)
 		if err != nil {
 			t.Fatalf("Migrate() error = %v, want nil", err)
@@ -30,7 +30,7 @@ func TestMigrate(t *testing.T) {
 
 // TestMigrateMatchesDeprecated proves that both versions can use one database:
 // the tables of deprecated are the same in both, and the later migrations only
-// add the portfolio tables, which deprecated does not have.
+// add the tables of src, which deprecated does not have.
 func TestMigrateMatchesDeprecated(t *testing.T) {
 	old := postgrestest.NewEmpty(t)
 	applyDeprecated(t, old)
@@ -38,8 +38,8 @@ func TestMigrateMatchesDeprecated(t *testing.T) {
 	if len(want) == 0 {
 		t.Fatal("deprecated created no tables")
 	}
-	if got := portfolioTables(want); len(got) != 0 {
-		t.Fatalf("deprecated has portfolio tables, so leaving them out hides a difference: %v", got)
+	if got := addedTables(want); len(got) != 0 {
+		t.Fatalf("deprecated has tables of src, so leaving them out hides a difference: %v", got)
 	}
 
 	src := schema(t, postgrestest.New(t))
@@ -54,21 +54,21 @@ func TestMigrateMatchesDeprecated(t *testing.T) {
 	if diff := cmp.Diff(want, deprecatedTables(migrated)); diff != "" {
 		t.Errorf("Migrate changed the deprecated database (-before +after):\n%s", diff)
 	}
-	if diff := cmp.Diff(portfolioTables(src), portfolioTables(migrated)); diff != "" {
-		t.Errorf("portfolio tables on the deprecated database differ (-new database +deprecated database):\n%s", diff)
+	if diff := cmp.Diff(addedTables(src), addedTables(migrated)); diff != "" {
+		t.Errorf("tables of src on the deprecated database differ (-new database +deprecated database):\n%s", diff)
 	}
 }
 
 func deprecatedTables(lines []string) []string {
-	return slices.DeleteFunc(slices.Clone(lines), isPortfolio)
+	return slices.DeleteFunc(slices.Clone(lines), isAddedBySrc)
 }
 
-func portfolioTables(lines []string) []string {
-	return slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return !isPortfolio(line) })
+func addedTables(lines []string) []string {
+	return slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return !isAddedBySrc(line) })
 }
 
-func isPortfolio(line string) bool {
-	return strings.HasPrefix(line, "portfolio_")
+func isAddedBySrc(line string) bool {
+	return strings.HasPrefix(line, "portfolio_") || strings.HasPrefix(line, "benchmark_rates ")
 }
 
 func applyDeprecated(t *testing.T, db *sql.DB) {

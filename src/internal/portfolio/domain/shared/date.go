@@ -46,6 +46,11 @@ func NewDateRange(from, to Date) (DateRange, error) {
 	return DateRange{from: from, to: to}, nil
 }
 
+// Until is every day up to and including to, from the first day ever.
+func Until(to Date) DateRange {
+	return DateRange{to: to}
+}
+
 func (r DateRange) From() Date { return r.from }
 
 func (r DateRange) To() Date { return r.to }

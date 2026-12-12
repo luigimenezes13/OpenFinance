@@ -100,3 +100,13 @@ func TestDateCalendar(t *testing.T) {
 		})
 	}
 }
+
+func TestUntil(t *testing.T) {
+	last := shared.DateOf(time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC))
+	t.Run("should start with no day and end on the given day", func(t *testing.T) {
+		got := shared.Until(last)
+		if !got.From().IsZero() || !got.To().Equal(last) {
+			t.Errorf("Until(%v) = %v..%v, want the zero day..%v", last, got.From(), got.To(), last)
+		}
+	})
+}
