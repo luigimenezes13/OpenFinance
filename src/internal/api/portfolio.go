@@ -1,6 +1,7 @@
 package api
 
 import (
+	"maps"
 	"net/http"
 	"time"
 
@@ -27,6 +28,7 @@ type Portfolio struct {
 	Measurer     *measureperformance.Measurer
 	FeeAssessor  *assessperformancefee.Assessor
 	FeeLister    *listfeeassessments.Lister
+	Allocation   AllocationFeature
 }
 
 type investorHandler func(w http.ResponseWriter, r *http.Request, investor shared.InvestorID) error
@@ -41,6 +43,7 @@ func (s *Server) portfolioRoutes(mux *http.ServeMux) {
 		"POST /v1/portfolio/fee-assessments":                   s.assessPerformanceFee,
 		"GET /v1/portfolio/fee-assessments":                    s.listFeeAssessments,
 	}
+	maps.Copy(routes, s.portfolio.allocation().handlers())
 	for pattern, h := range routes {
 		mux.HandleFunc(pattern, s.auth(s.asInvestor(h)))
 	}
