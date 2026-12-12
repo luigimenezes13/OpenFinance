@@ -38,6 +38,7 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `PLUGGY_BASE_URL` | não | Padrão `https://api.pluggy.ai` |
 | `BENCHMARK_BASE_URL` | não | API do Banco Central de onde vem o CDI com `pluggy`. Padrão `https://api.bcb.gov.br` |
 | `PERFORMANCE_FEE_CHARGING` | não | Só aceita `off`, que é o padrão. `on` faz a API recusar a subida: a cobrança da taxa sobre o ganho não existe, e não se liga por variável |
+| `ALLOCATION_SUGGESTION` | não | `off` (o padrão, também quando vazia) ou `on`. Liga o perfil de investidor e a comparação da carteira com a alocação de referência. Qualquer outro valor faz a API recusar a subida. Veja o aviso em [Perfil de investidor e desvio da alocação](#perfil-de-investidor-e-desvio-da-alocação-desligado-por-padrão) |
 | `CORS_ALLOWED_ORIGINS` | não | Lista separada por vírgula. Vazia, nenhum cabeçalho CORS |
 | `HTTP_ADDR` | não | Padrão `:8080` |
 
@@ -52,8 +53,8 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `internal/user` | Usuário, entrada e verificação do token |
 | `internal/pluggy` | Cliente da Pluggy. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider` |
 | `internal/mockbank` | Provedor falso. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider`. O `CDI` dele é fixo e não sai da máquina |
-| `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o retorno ponderado pelo tempo (`performance`), o índice de referência e o port dele (`benchmark`), a apuração da taxa sobre o ganho (`fee`), o port `institution.Provider` e os valores comuns (`Money`, `Rate`, `TypedID`). Não importa nada de fora dele |
-| `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar, consolidar, medir o desempenho (`measureperformance`), apurar a taxa (`assessperformancefee`) e listar as apurações (`listfeeassessments`). Só orquestra |
+| `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o retorno ponderado pelo tempo (`performance`), o índice de referência e o port dele (`benchmark`), a apuração da taxa sobre o ganho (`fee`), o perfil de investidor (`profile`), o desvio da alocação por classe de ativo (`allocation`), o port `institution.Provider` e os valores comuns (`Money`, `Rate`, `TypedID`). Não importa nada de fora dele |
+| `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar, consolidar, medir o desempenho (`measureperformance`), apurar a taxa (`assessperformancefee`), listar as apurações (`listfeeassessments`), responder e ler o perfil (`assessinvestorprofile`, `readinvestorprofile`) e medir o desvio da alocação (`measureallocationdrift`). Só orquestra |
 | `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`, que também guarda as taxas do índice), o CDI do Banco Central (`centralbank`), eventos no log (`eventlog`) e a versão em memória dos testes (`memory`) |
 | `internal/postgres` | Pool, migrations e o banco descartável dos testes |
 
@@ -89,6 +90,8 @@ Todas as rotas `/v1` exigem `Authorization: Bearer <token>`.
 | GET | `/v1/portfolio/holdings` | Carteira consolidada: posições e totais por instituição, por classe e por moeda |
 | GET | `/v1/portfolio/performance` | Retorno da carteira em reais contra o CDI (`from`, `to`, no formato `AAAA-MM-DD`) |
 | POST, GET | `/v1/portfolio/fee-assessments` | Apurar a taxa sobre o ganho de cada semestre fechado que falta, listar as apurações. Nada é cobrado |
+| PUT, GET | `/v1/portfolio/investor-profile` | Responder o questionário de perfil (substitui o anterior), ler o perfil. Só com `ALLOCATION_SUGGESTION=on` |
+| GET | `/v1/portfolio/allocation-suggestion` | Comparar a carteira, por classe de ativo, com a alocação de referência do perfil. Só com `ALLOCATION_SUGGESTION=on` |
 
 ## Carteira de investimentos
 
@@ -97,7 +100,7 @@ O `internal/portfolio` é o único contexto em camadas, como pede o plano do ges
 - **A conexão** é o consentimento do investidor numa instituição, o `item` da Pluggy. Um item pertence a uma conexão só.
 - **A sincronização** consulta o provedor antes de abrir a transação, e grava todas as posições juntas. Sincronizar duas vezes no mesmo dia deixa uma foto por posição e nenhum movimento repetido.
 - **A foto da posição** guarda bruto, líquido e impostos de um dia. Os totais da carteira somam o líquido, e nunca somam moedas diferentes.
-- **Os eventos** (`InstitutionConnected`, `PositionRecorded`, `MovementRegistered`, `PerformanceFeeAssessed`) vão para o log depois de gravados, sem valores em dinheiro.
+- **Os eventos** (`InstitutionConnected`, `PositionRecorded`, `MovementRegistered`, `PerformanceFeeAssessed`, `InvestorProfileAssessed`) vão para o log depois de gravados, sem valores em dinheiro e sem as respostas do questionário.
 - Nada aqui compra, vende, move dinheiro, cobra ou promete retorno.
 
 ### Retorno contra o CDI
@@ -129,6 +132,43 @@ taxa calculada = 20% do excedente, arredondada para baixo no centavo
 - **`PERFORMANCE_FEE_CHARGING=on` é recusado de propósito.** Cobrar a taxa é decisão de produto que depende de parecer jurídico (Res. CVM 19, art. 16), e ligá-la seria uma mudança de código: outra política e um adapter de cobrança, que não existem.
 
 Sem posição em reais acompanhada, a apuração responde 404 `portfolio_not_tracked`; sem o CDI, 502 `benchmark_unavailable`.
+
+### Perfil de investidor e desvio da alocação: desligado por padrão
+
+> **Aviso.** Ligar `ALLOCATION_SUGGESTION=on` para qualquer pessoa além do próprio operador depende de parecer jurídico: comparar a carteira de alguém com uma alocação por perfil pode ser consultoria de valores mobiliários (Res. CVM 19). Os percentuais de referência e os limites da pontuação abaixo são **provisórios**, à espera de decisão, e não foram calibrados.
+
+Com a chave desligada (o padrão), as três rotas existem e respondem 404 `feature_disabled`; nenhum caso de uso é montado.
+
+`PUT /v1/portfolio/investor-profile` recebe as respostas nas três dimensões da Res. CVM 30, art. 3:
+
+```json
+{"objective": "growth", "emergency_reserve": "yes", "horizon": "over_5_years", "knowledge": "basic"}
+```
+
+| Pergunta | Respostas e pontos |
+|---|---|
+| `objective` | `preserve` 0, `income` 2, `growth` 4 |
+| `emergency_reserve` | `no` 0, `yes` 1 |
+| `horizon` | `under_2_years` 0, `2_to_5_years` 2, `over_5_years` 4 |
+| `knowledge` | `none` 0, `basic` 1, `experienced` 2 |
+
+- A soma vai de 0 a 11: até 3 é `conservative`, de 4 a 7 é `moderate`, de 8 em diante é `bold`.
+- Sem reserva de emergência (`no`) ou sem conhecimento (`none`), o perfil nunca passa de `moderate`, seja qual for a soma.
+- Resposta fora da tabela, ou faltando, é 422 `invalid_investor_profile_answer`. Responder de novo substitui o perfil e registra o evento outra vez. O perfil guardado mantém o resultado da pontuação da época, mesmo que a pontuação mude depois.
+- O perfil vale 24 meses: `valid_until` é o último dia. Vencido, a comparação responde 422 `investor_profile_expired` até o investidor responder de novo. Sem perfil, as duas rotas `GET` respondem 404 `investor_profile_not_found`.
+
+`GET /v1/portfolio/allocation-suggestion` soma o líquido das posições ativas em reais por classe de ativo e compara com a alocação de referência do perfil. A rota mantém o nome antigo; no domínio o cálculo se chama `Drift`.
+
+| Classe | Tipos de posição | `conservative` | `moderate` | `bold` |
+|---|---|---|---|---|
+| `fixed_income` | `fixed_income`, `pension` | 85% | 60% | 35% |
+| `funds` | `mutual_fund`, `structured_note` | 10% | 20% | 25% |
+| `variable_income` | `equity`, `etf` | 5% | 20% | 40% |
+| `other` | `other` | 0% | 0% | 0% |
+
+- Para cada classe a resposta traz o valor (`value`, em centavos), a fatia atual e a de referência (`current_share`, `target_share`, razões com oito casas: `0.25000000` é 25%), a diferença em pontos percentuais (`share_difference`: atual menos referência, `0.05` são 5 p.p. acima) e em dinheiro (`value_difference`: valor menos a fatia de referência do total, arredondada no centavo, metade para o par).
+- Carteira vazia dá fatia atual zero em todas as classes e diferença em dinheiro zero. Posição em outra moeda fica de fora e é citada em `left_out_currencies`.
+- Fala só de classes de ativo: nunca de um ativo específico, nunca de retorno futuro, e não envia ordem nenhuma. A resposta traz um `notice` dizendo que é uma comparação com a alocação de referência do perfil, e não recomendação de compra ou venda nem promessa de retorno.
 
 ### Investimentos pela Pluggy
 
