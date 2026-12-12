@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,9 @@ import (
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/performance"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared/events"
 )
@@ -22,6 +25,7 @@ var (
 	investorUUID   = uuid.MustParse("0b8a8f0e-2f4f-4c55-9a43-0e1d4c3b7a01")
 	connectionUUID = uuid.MustParse("5c1f8d3a-7e2b-4d6c-8a9f-1b2c3d4e5f60")
 	holdingUUID    = uuid.MustParse("9a0e5b1c-3d2f-4e6a-8b7c-0d1e2f3a4b50")
+	assessmentUUID = uuid.MustParse("3e7d1c2b-5a4f-4b6e-9c8d-7f6e5d4c3b20")
 	at             = time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
 )
 
@@ -46,7 +50,19 @@ func recordedEvents(t *testing.T) []events.Event {
 	amount := mustID(shared.NewMoney(1000, shared.BRL))
 	h.Record(mustID(holding.NewPositionSnapshot(shared.DateOf(at), amount, amount, shared.ZeroMoney(shared.BRL))))
 	h.Register(mustID(holding.NewMovement("mv-1", holding.Contribution, amount, at)))
-	return append(c.RecordedEvents(), h.RecordedEvents()...)
+	return slices.Concat(c.RecordedEvents(), h.RecordedEvents(), assessedFee(investor).RecordedEvents())
+}
+
+func assessedFee(investor shared.InvestorID) *fee.Assessment {
+	first := shared.DateOf(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
+	last := shared.DateOf(time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC))
+	var positions []holding.RecordedPosition
+	for day, cents := range map[shared.Date]int64{first: 100000, last: 110000} {
+		amount := shared.BRL.Cents(cents)
+		positions = append(positions, holding.RecordedPosition{Holding: mustID(holding.NewID(holdingUUID)), Snapshot: mustID(holding.NewPositionSnapshot(day, amount, amount, shared.BRL.Cents(0)))})
+	}
+	input := fee.Input{Portfolio: mustID(performance.Track(positions, nil)), Benchmark: "CDI"}
+	return mustID(fee.Assess(mustID(fee.NewID(assessmentUUID)), investor, fee.FirstProgress(first), input, fee.DefaultSchedule(), fee.ChargingDisabled{}, at))
 }
 
 func TestDispatch(t *testing.T) {
@@ -74,7 +90,11 @@ func TestDispatch(t *testing.T) {
 			"level": "INFO", "msg": "domain event", "event": "MovementRegistered", "occurred_at": "2026-12-11T10:00:00Z",
 			"holding_id": holdingUUID.String(), "investor_id": investorUUID.String(), "reference": "mv-1", "kind": "contribution",
 		}},
-		{"should log an event it has no mapper for with its name only", 3, map[string]any{
+		{"should log that the fee of a semester was assessed and that charging is disabled, without its amounts", 3, map[string]any{
+			"level": "INFO", "msg": "domain event", "event": "PerformanceFeeAssessed", "occurred_at": "2026-12-11T10:00:00Z",
+			"assessment_id": assessmentUUID.String(), "investor_id": investorUUID.String(), "semester": "2026-H1", "charging": "disabled",
+		}},
+		{"should log an event it has no mapper for with its name only", 4, map[string]any{
 			"level": "INFO", "msg": "domain event", "event": "SomethingHappened", "occurred_at": "2026-12-11T10:00:00Z",
 		}},
 	}
