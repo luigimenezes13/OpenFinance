@@ -34,6 +34,7 @@ test: db-up
 
 fuzz:
 	go test -run '^$$' -fuzz FuzzCents -fuzztime 30s ./internal/pluggy
+	go test -run '^$$' -fuzz FuzzRoundedCents -fuzztime 30s ./internal/pluggy
 
 check: test
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
