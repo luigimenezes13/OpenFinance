@@ -114,7 +114,7 @@ Com `mock`, o CDI é fixo em 0,050788% por dia útil e nunca vai à internet. Co
 
 ### Taxa sobre o ganho: calculada e desligada
 
-`POST /v1/portfolio/fee-assessments` apura, em ordem, cada semestre fechado (janeiro a junho, julho a dezembro, em UTC) que ainda não foi apurado, desde o semestre do primeiro dia acompanhado. Chamar de novo sem semestre pendente não grava nada e devolve a mesma lista. `GET` lista o que já foi apurado. A conta segue o molde da Res. CVM 175, Anexo I, art. 28:
+`POST /v1/portfolio/fee-assessments` apura, em ordem, cada semestre fechado (janeiro a junho, julho a dezembro, em UTC) que ainda não foi apurado, desde o semestre do primeiro dia acompanhado. Um semestre só é apurado quando o CDI já tem taxa publicada num dia depois do último dia dele: assim todas as taxas do semestre certamente estão publicadas. Até lá ele fica pendente, junto com os seguintes, e a resposta traz só o que já foi apurado, sem erro; um `POST` mais tarde o apura. Chamar de novo sem semestre pendente não grava nada e devolve a mesma lista. `GET` lista o que já foi apurado. A conta segue o molde da Res. CVM 175, Anexo I, art. 28:
 
 ```
 linha d'água atualizada = índice da linha d'água × produto de (1 + taxa diária do CDI × percentual) desde o dia dela

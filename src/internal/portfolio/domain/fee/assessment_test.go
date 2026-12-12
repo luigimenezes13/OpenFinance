@@ -8,6 +8,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
 )
@@ -91,6 +92,7 @@ func TestAssessCalculation(t *testing.T) {
 			cdi(on(2026, time.February, 2), "0.01"),
 			cdi(on(2026, time.February, 3), "0.01"),
 			cdi(on(2026, time.June, 20), "0.5"),
+			publishedAfterwards,
 		)}
 	}
 	tests := []struct {
@@ -122,7 +124,7 @@ func TestAssessCalculation(t *testing.T) {
 		},
 		{
 			"should keep the mark when the fee rounds down to zero: 10000.01 x (1 - 1/1.000001) = 0.01; 20% = 0.002, rounded down to 0",
-			fee.Input{Portfolio: track(valuation{on(2026, time.January, 2), 1_000_000}, valuation{on(2026, time.June, 30), 1_000_001}), Benchmark: "CDI"},
+			fee.Input{Portfolio: track(valuation{on(2026, time.January, 2), 1_000_000}, valuation{on(2026, time.June, 30), 1_000_001}), Benchmark: "CDI", Rates: published(publishedAfterwards)},
 			fee.DefaultSchedule(),
 			rate("1"), brl(1), brl(0), mark(rate("1"), on(2026, time.January, 2)),
 		},
@@ -160,7 +162,11 @@ func TestAssessCalculation(t *testing.T) {
 }
 
 func TestAssessRefuses(t *testing.T) {
-	trackedFromJuly := fee.Input{Portfolio: track(valuation{on(2026, time.July, 2), 1_000_000}), Benchmark: "CDI"}
+	trackedFromJuly := fee.Input{Portfolio: track(valuation{on(2026, time.July, 2), 1_000_000}), Benchmark: "CDI", Rates: published(publishedAfterwards)}
+	publishedUpToTheEnd := threeSemesters()
+	publishedUpToTheEnd.Rates = published(cdi(on(2026, time.March, 2), "0.05"), cdi(on(2026, time.June, 30), "0.001"))
+	publishedOnTheNextDay := threeSemesters()
+	publishedOnTheNextDay.Rates = published(cdi(on(2026, time.March, 2), "0.05"), cdi(on(2026, time.July, 1), "0.001"))
 	tests := []struct {
 		name       string
 		id         fee.ID
@@ -172,6 +178,8 @@ func TestAssessRefuses(t *testing.T) {
 	}{
 		{"should refuse the semester in progress", assessmentID, ana, fee.FirstProgress(on(2026, time.January, 2)), threeSemesters(), time.Date(2026, time.June, 30, 23, 59, 0, 0, time.UTC), fee.ErrSemesterOpen},
 		{"should tell the semester is open on its last day in UTC, even when it is already the next day elsewhere", assessmentID, ana, fee.FirstProgress(on(2026, time.January, 2)), threeSemesters(), time.Date(2026, time.July, 1, 1, 0, 0, 0, time.FixedZone("UTC+3", 3*60*60)), fee.ErrSemesterOpen},
+		{"should refuse a semester whose benchmark has no rate published after its last day yet, since a rate of the semester may still be missing", assessmentID, ana, fee.FirstProgress(on(2026, time.January, 2)), publishedUpToTheEnd, afterH2, fee.ErrBenchmarkNotPublished},
+		{"should not take a rate published after the day of the assessment", assessmentID, ana, fee.FirstProgress(on(2026, time.January, 2)), threeSemesters(), time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC), fee.ErrBenchmarkNotPublished},
 		{"should refuse a semester that ended before the portfolio was tracked", assessmentID, ana, fee.FirstProgress(on(2026, time.January, 2)), trackedFromJuly, afterH2, fee.ErrSemesterNotTracked},
 		{"should refuse an assessment without id", fee.ID{}, ana, fee.FirstProgress(on(2026, time.January, 2)), threeSemesters(), afterH2, shared.ErrIdentity},
 		{"should refuse an assessment without investor", assessmentID, shared.InvestorID{}, fee.FirstProgress(on(2026, time.January, 2)), threeSemesters(), afterH2, shared.ErrIdentity},
@@ -184,8 +192,8 @@ func TestAssessRefuses(t *testing.T) {
 			}
 		})
 	}
-	t.Run("should assess the semester on the day after it ends", func(t *testing.T) {
-		if _, err := fee.Assess(assessmentID, ana, fee.FirstProgress(on(2026, time.January, 2)), threeSemesters(), fee.DefaultSchedule(), fee.ChargingDisabled{}, time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+	t.Run("should assess the semester on the day after it ends, once the benchmark published a rate on that day", func(t *testing.T) {
+		if _, err := fee.Assess(assessmentID, ana, fee.FirstProgress(on(2026, time.January, 2)), publishedOnTheNextDay, fee.DefaultSchedule(), fee.ChargingDisabled{}, time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 			t.Errorf("Assess() error = %v, want nil", err)
 		}
 	})
@@ -232,7 +240,7 @@ func TestProgressPending(t *testing.T) {
 		wantDue    bool
 		wantPeriod shared.DateRange
 	}{
-		{"should be due once its semester is closed, up to the end of the last closed semester", on(2027, time.February, 1), true, must(shared.NewDateRange(on(2026, time.March, 3), on(2026, time.December, 31)))},
+		{"should be due once its semester is closed, asking the benchmark from the day of the mark up to today", on(2027, time.February, 1), true, must(shared.NewDateRange(on(2026, time.March, 3), on(2027, time.February, 1)))},
 		{"should not be due while its semester is open", on(2026, time.June, 30), false, shared.DateRange{}},
 	}
 	for _, tt := range tests {
@@ -243,6 +251,29 @@ func TestProgressPending(t *testing.T) {
 			got, err := progress.PendingPeriod(tt.today)
 			if tt.wantDue && (err != nil || !got.From().Equal(tt.wantPeriod.From()) || !got.To().Equal(tt.wantPeriod.To())) {
 				t.Errorf("PendingPeriod(%v) = %v..%v, %v, want %v..%v", tt.today, got.From(), got.To(), err, tt.wantPeriod.From(), tt.wantPeriod.To())
+			}
+		})
+	}
+}
+
+func TestProgressIsReadyOn(t *testing.T) {
+	progress := fee.FirstProgress(on(2026, time.March, 3))
+	tests := []struct {
+		name  string
+		today shared.Date
+		rates benchmark.DailyRates
+		want  bool
+	}{
+		{"should not be ready while the semester is open, even with later rates", on(2026, time.June, 30), published(cdi(on(2026, time.June, 30), "0.001")), false},
+		{"should not be ready with rates published only up to the last business day of the semester", on(2026, time.July, 6), published(cdi(on(2026, time.June, 30), "0.001")), false},
+		{"should not be ready without any rate published", on(2026, time.July, 6), published(), false},
+		{"should be ready once a rate is published on a day after the last day of the semester", on(2026, time.July, 6), published(cdi(on(2026, time.June, 30), "0.001"), cdi(on(2026, time.July, 1), "0.001")), true},
+		{"should not count a rate published after today", on(2026, time.July, 6), published(cdi(on(2026, time.July, 7), "0.001")), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := progress.IsReadyOn(tt.today, tt.rates); got != tt.want {
+				t.Errorf("IsReadyOn(%v) = %v, want %v", tt.today, got, tt.want)
 			}
 		})
 	}
@@ -298,7 +329,7 @@ func TestAssessmentMemento(t *testing.T) {
 // fee is calculated and never charged, so no assessment, new or stored, owes
 // anything, however large its calculated fee.
 func TestNothingIsEverDue(t *testing.T) {
-	huge := fee.Input{Portfolio: track(valuation{on(2026, time.January, 2), 100}, valuation{on(2026, time.June, 30), 1_000_000_000_000}), Benchmark: "CDI"}
+	huge := fee.Input{Portfolio: track(valuation{on(2026, time.January, 2), 100}, valuation{on(2026, time.June, 30), 1_000_000_000_000}), Benchmark: "CDI", Rates: published(publishedAfterwards)}
 	inputs := map[string]fee.Input{"three semesters": threeSemesters(), "a portfolio that grew ten billion times": huge}
 	for name, input := range inputs {
 		for _, assessment := range assessInOrder(t, input, must(fee.NewSchedule(rate("1"), rate("1"))), 1) {

@@ -88,7 +88,7 @@ func (a *Assessor) assessPending(ctx context.Context, investor shared.InvestorID
 	if err != nil {
 		return err
 	}
-	for progress.IsDueOn(today) {
+	for progress.IsReadyOn(today, input.Rates) {
 		progress, err = a.assessOne(ctx, investor, progress, input, now)
 		if err != nil {
 			return err

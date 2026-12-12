@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
@@ -61,7 +62,8 @@ func assessedFee(investor shared.InvestorID) *fee.Assessment {
 		amount := shared.BRL.Cents(cents)
 		positions = append(positions, holding.RecordedPosition{Holding: mustID(holding.NewID(holdingUUID)), Snapshot: mustID(holding.NewPositionSnapshot(day, amount, amount, shared.BRL.Cents(0)))})
 	}
-	input := fee.Input{Portfolio: mustID(performance.Track(positions, nil)), Benchmark: "CDI"}
+	publishedAfterwards := benchmark.NewDailyRates(benchmark.NewDailyRate(shared.DateOf(at), shared.ZeroRate()))
+	input := fee.Input{Portfolio: mustID(performance.Track(positions, nil)), Benchmark: "CDI", Rates: publishedAfterwards}
 	return mustID(fee.Assess(mustID(fee.NewID(assessmentUUID)), investor, fee.FirstProgress(first), input, fee.DefaultSchedule(), fee.ChargingDisabled{}, at))
 }
 

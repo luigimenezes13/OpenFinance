@@ -42,13 +42,14 @@ type Assessment struct {
 
 // Assess calculates the fee of the semester of progress, valuing the
 // portfolio at its last valuation on or before the last day of the semester.
-// The semester must be closed on the day of assessedAt in UTC, the zone of the
-// days of the portfolio.
+// The semester must be ready on the day of assessedAt in UTC, the zone of the
+// days of the portfolio: closed, with a rate of the benchmark published after
+// its last day (see Progress.IsReadyOn).
 func Assess(id ID, investor shared.InvestorID, progress Progress, input Input, schedule Schedule, policy ChargingPolicy, assessedAt time.Time) (*Assessment, error) {
 	if err := requireIdentities(id, investor); err != nil {
 		return nil, err
 	}
-	end, err := progress.closedEnd(input.Portfolio, shared.DateOf(assessedAt.UTC()))
+	end, err := progress.closedEnd(input, shared.DateOf(assessedAt.UTC()))
 	if err != nil {
 		return nil, err
 	}

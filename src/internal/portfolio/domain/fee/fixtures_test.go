@@ -63,6 +63,11 @@ func cdi(day shared.Date, text string) benchmark.DailyRate {
 	return benchmark.NewDailyRate(day, rate(text))
 }
 
+// publishedAfterwards is a rate of zero on july 1 2027, after every semester
+// assessed here, so their rates are certainly all published and the factors
+// do not change.
+var publishedAfterwards = cdi(on(2027, time.July, 1), "0")
+
 // threeSemesters is worth 1.10 at the end of 2026-H1, 1.12 at the end of
 // 2026-H2 and 1.20 at the end of 2027-H1, against a CDI of 5%, 3% and 1%.
 func threeSemesters() fee.Input {
@@ -78,6 +83,7 @@ func threeSemesters() fee.Input {
 			cdi(on(2026, time.March, 2), "0.05"),
 			cdi(on(2026, time.September, 1), "0.03"),
 			cdi(on(2027, time.March, 1), "0.01"),
+			publishedAfterwards,
 		),
 	}
 }
