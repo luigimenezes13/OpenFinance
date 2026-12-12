@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 	"time"
 
@@ -16,10 +15,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
 )
 
-var ErrInvestmentsUnavailable = errors.New("investimentos ainda não estão disponíveis com este provedor")
-
-// Portfolio has the use cases of the portfolio. A nil Portfolio means the
-// provider has no investments, and its routes answer ErrInvestmentsUnavailable.
+// Portfolio has the use cases of the portfolio.
 type Portfolio struct {
 	Connector    *connectinstitution.Connector
 	Lister       *listconnections.Lister
@@ -42,9 +38,6 @@ func (s *Server) portfolioRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) asInvestor(h investorHandler) func(http.ResponseWriter, *http.Request, uuid.UUID) error {
-	if s.portfolio == nil {
-		return func(http.ResponseWriter, *http.Request, uuid.UUID) error { return ErrInvestmentsUnavailable }
-	}
 	return func(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
 		investor, err := shared.NewInvestorID(userID)
 		if err != nil {

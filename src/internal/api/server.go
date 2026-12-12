@@ -22,8 +22,7 @@ type Server struct {
 }
 
 // NewServer returns a Server that imports from provider, and uses ping to tell
-// if the database is up. A nil portfolio turns the portfolio routes into
-// ErrInvestmentsUnavailable.
+// if the database is up.
 func NewServer(l *ledger.Store, users *user.Store, provider ledger.Provider, portfolio *Portfolio, ping func(context.Context) error, log *slog.Logger) *Server {
 	return &Server{ledger: l, users: users, provider: provider, portfolio: portfolio, ping: ping, log: log}
 }
