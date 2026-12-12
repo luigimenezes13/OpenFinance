@@ -92,7 +92,7 @@ func newServer(t *testing.T, db *sql.DB, provider ledger.Provider) *Server {
 	if err != nil {
 		t.Fatalf("user.NewVerifier() error = %v", err)
 	}
-	return NewServer(ledger.NewStore(db), user.NewStore(db, verify), provider, db.PingContext, log)
+	return NewServer(ledger.NewStore(db), user.NewStore(db, verify), provider, nil, db.PingContext, log)
 }
 
 // run compares the answers of the steps with testdata/contract.

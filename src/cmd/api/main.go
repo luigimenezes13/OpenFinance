@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,10 +12,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/luigimenezes13/OpenFinance/src/internal/api"
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/pluggy"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
@@ -47,7 +57,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), newProvider(c), db.PingContext, log)
+	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), newProvider(c), newPortfolio(c, db, log), db.PingContext, log)
 	return serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
 }
 
@@ -56,6 +66,34 @@ func newProvider(c config) ledger.Provider {
 		return mockbank.Bank{}
 	}
 	return pluggy.New(c.pluggyBaseURL, c.pluggyClientID, c.pluggyClientSecret)
+}
+
+// investmentProviders are the providers that read investments. Pluggy is not
+// one yet, so with it the portfolio routes answer that investments are
+// unavailable, and never show the mock.
+var investmentProviders = map[string]institution.Provider{"mock": mockbank.Investments{}}
+
+func newPortfolio(c config, db *sql.DB, log *slog.Logger) *api.Portfolio {
+	provider, ok := investmentProviders[c.provider]
+	if !ok {
+		return nil
+	}
+	connections := persistence.NewConnections(db)
+	holdings := persistence.NewHoldings(db)
+	dispatcher := eventlog.New(log)
+	return &api.Portfolio{
+		Connector: connectinstitution.New(connections, provider, dispatcher, time.Now, uuid.New),
+		Lister:    listconnections.New(connections),
+		Synchronizer: synchronizeconnection.New(synchronizeconnection.Dependencies{
+			Connections: connections,
+			Holdings:    holdings,
+			Provider:    provider,
+			Dispatcher:  dispatcher,
+			Now:         time.Now,
+			NewID:       uuid.New,
+		}),
+		Consolidator: consolidateportfolio.New(connections, holdings),
+	}
 }
 
 // serve runs srv until ctx is done, then waits for the requests in flight.
