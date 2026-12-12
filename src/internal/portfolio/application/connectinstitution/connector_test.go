@@ -25,13 +25,13 @@ var (
 
 type fixture struct {
 	connector  *connectinstitution.Connector
-	dispatcher *memory.Dispatcher
+	unitOfWork *memory.UnitOfWork
 }
 
 func newFixture(provider *memory.Provider, newID func() uuid.UUID) fixture {
-	dispatcher := &memory.Dispatcher{}
-	connector := connectinstitution.New(&memory.Connections{}, provider, dispatcher, func() time.Time { return now }, newID)
-	return fixture{connector, dispatcher}
+	unitOfWork := &memory.UnitOfWork{}
+	connector := connectinstitution.New(&memory.Connections{}, provider, unitOfWork, func() time.Time { return now }, newID)
+	return fixture{connector, unitOfWork}
 }
 
 func TestConnect(t *testing.T) {
@@ -47,8 +47,8 @@ func TestConnect(t *testing.T) {
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("Connect() mismatch (-want +got):\n%s", diff)
 		}
-		if diff := cmp.Diff([]string{"InstitutionConnected"}, f.dispatcher.Names()); diff != "" {
-			t.Errorf("dispatched events mismatch (-want +got):\n%s", diff)
+		if diff := cmp.Diff([]string{"InstitutionConnected"}, f.unitOfWork.Names()); diff != "" {
+			t.Errorf("committed events mismatch (-want +got):\n%s", diff)
 		}
 	})
 	t.Run("should refuse an item that is already connected", func(t *testing.T) {
@@ -62,8 +62,8 @@ func TestConnect(t *testing.T) {
 		if !errors.Is(err, connection.ErrAlreadyConnected) {
 			t.Errorf("second Connect() error = %v, want %v", err, connection.ErrAlreadyConnected)
 		}
-		if diff := cmp.Diff([]string{"InstitutionConnected"}, f.dispatcher.Names()); diff != "" {
-			t.Errorf("dispatched events mismatch (-want +got):\n%s", diff)
+		if diff := cmp.Diff([]string{"InstitutionConnected"}, f.unitOfWork.Names()); diff != "" {
+			t.Errorf("committed events mismatch (-want +got):\n%s", diff)
 		}
 	})
 	t.Run("should pass on the refusal of the provider", func(t *testing.T) {
@@ -72,8 +72,8 @@ func TestConnect(t *testing.T) {
 		if _, err := f.connector.Connect(t.Context(), ana, "item-1"); !errors.Is(err, institution.ErrItemNotFound) {
 			t.Errorf("Connect() error = %v, want %v", err, institution.ErrItemNotFound)
 		}
-		if got := f.dispatcher.Names(); len(got) != 0 {
-			t.Errorf("dispatched events = %v, want none", got)
+		if got := f.unitOfWork.Names(); len(got) != 0 {
+			t.Errorf("committed events = %v, want none", got)
 		}
 	})
 }

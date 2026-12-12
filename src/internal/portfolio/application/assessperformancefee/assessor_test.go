@@ -113,11 +113,11 @@ func (b *cdi) publishedWithin(r benchmark.DailyRate, period shared.DateRange) []
 type fixture struct {
 	assessments *memory.FeeAssessments
 	benchmark   *cdi
-	dispatcher  *memory.Dispatcher
+	unitOfWork  *memory.UnitOfWork
 }
 
 func newFixture() fixture {
-	return fixture{&memory.FeeAssessments{}, &cdi{}, &memory.Dispatcher{}}
+	return fixture{&memory.FeeAssessments{}, &cdi{}, &memory.UnitOfWork{}}
 }
 
 func (f fixture) assessor(now time.Time) *assessperformancefee.Assessor {
@@ -127,7 +127,7 @@ func (f fixture) assessor(now time.Time) *assessperformancefee.Assessor {
 		Assessments: f.assessments,
 		Schedule:    fee.DefaultSchedule(),
 		Policy:      fee.ChargingDisabled{},
-		Dispatcher:  f.dispatcher,
+		UnitOfWork:  f.unitOfWork,
 		Now:         func() time.Time { return now },
 		NewID:       uuid.New,
 	})
@@ -173,8 +173,8 @@ func TestAssess(t *testing.T) {
 		if diff := cmp.Diff([]string{"2025-07-01..2026-12-11"}, f.benchmark.asked); diff != "" {
 			t.Errorf("asked the benchmark for (-want +got):\n%s", diff)
 		}
-		if diff := cmp.Diff([]string{"PerformanceFeeAssessed", "PerformanceFeeAssessed"}, f.dispatcher.Names()); diff != "" {
-			t.Errorf("dispatched events mismatch (-want +got):\n%s", diff)
+		if diff := cmp.Diff([]string{"PerformanceFeeAssessed", "PerformanceFeeAssessed"}, f.unitOfWork.Names()); diff != "" {
+			t.Errorf("committed events mismatch (-want +got):\n%s", diff)
 		}
 	})
 	t.Run("should store nothing and return the same list when nothing is pending", func(t *testing.T) {
@@ -189,8 +189,8 @@ func TestAssess(t *testing.T) {
 		if diff := cmp.Diff(first, got); diff != "" {
 			t.Errorf("second Assess() mismatch (-first +second):\n%s", diff)
 		}
-		if len(f.benchmark.asked) != 1 || len(f.dispatcher.Names()) != 2 {
-			t.Errorf("asked the benchmark %v and dispatched %v, want one request and two events in all", f.benchmark.asked, f.dispatcher.Names())
+		if len(f.benchmark.asked) != 1 || len(f.unitOfWork.Names()) != 2 {
+			t.Errorf("asked the benchmark %v and committed %v, want one request and two events in all", f.benchmark.asked, f.unitOfWork.Names())
 		}
 	})
 	t.Run("should go on from the latest assessment, compounding the benchmark from the day of its mark", func(t *testing.T) {
@@ -224,8 +224,8 @@ func TestAssess(t *testing.T) {
 		if diff := cmp.Diff(view.FeeAssessments{Charging: "disabled", Assessments: []view.FeeAssessment{}}, got); diff != "" {
 			t.Errorf("Assess() mismatch (-want +got):\n%s", diff)
 		}
-		if names := f.dispatcher.Names(); len(names) != 0 {
-			t.Errorf("dispatched %v, want nothing", names)
+		if names := f.unitOfWork.Names(); len(names) != 0 {
+			t.Errorf("committed %v, want nothing", names)
 		}
 	})
 	t.Run("should assess the semester once the benchmark published a rate on a later day", func(t *testing.T) {

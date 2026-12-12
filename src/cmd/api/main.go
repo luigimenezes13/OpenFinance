@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -19,7 +20,6 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/pluggy"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/centralbank"
-	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessinvestorprofile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessperformancefee"
@@ -34,6 +34,7 @@ import (
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/benchmark"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/fee"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared/events"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
@@ -66,9 +67,17 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	queue, unitOfWork, err := newOutbox(db, log)
+	if err != nil {
+		return err
+	}
 	selected := providersOf[c.provider](c, db)
-	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected, c.allocationSuggestion, db, log), db.PingContext, log)
-	return serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
+	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected, c.allocationSuggestion, db, unitOfWork), db.PingContext, log)
+	if err := queue.Start(ctx); err != nil {
+		return err
+	}
+	served := serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
+	return errors.Join(served, queue.Stop(shutdownTimeout))
 }
 
 // providers are what one provider reads: bank accounts and investments, and
@@ -109,13 +118,13 @@ type allocationDependencies struct {
 	db          *sql.DB
 	connections *persistence.Connections
 	holdings    *persistence.Holdings
-	dispatcher  *eventlog.Dispatcher
+	unitOfWork  events.UnitOfWork
 }
 
 func allocationOn(dependencies allocationDependencies) api.AllocationFeature {
 	profiles := persistence.NewInvestorProfiles(dependencies.db)
 	return api.AllocationOn{
-		Assessor: assessinvestorprofile.New(profiles, dependencies.dispatcher, time.Now),
+		Assessor: assessinvestorprofile.New(profiles, dependencies.unitOfWork, time.Now),
 		Reader:   readinvestorprofile.New(profiles),
 		Measurer: measureallocationdrift.New(measureallocationdrift.Dependencies{
 			Profiles:    profiles,
@@ -126,21 +135,20 @@ func allocationOn(dependencies allocationDependencies) api.AllocationFeature {
 	}
 }
 
-func newPortfolio(selected providers, allocation string, db *sql.DB, log *slog.Logger) *api.Portfolio {
+func newPortfolio(selected providers, allocation string, db *sql.DB, unitOfWork events.UnitOfWork) *api.Portfolio {
 	provider := selected.investments
 	connections := persistence.NewConnections(db)
 	holdings := persistence.NewHoldings(db)
 	history := persistence.NewHistory(db)
 	assessments := persistence.NewFeeAssessments(db)
-	dispatcher := eventlog.New(log)
 	return &api.Portfolio{
-		Connector: connectinstitution.New(connections, provider, dispatcher, time.Now, uuid.New),
+		Connector: connectinstitution.New(connections, provider, unitOfWork, time.Now, uuid.New),
 		Lister:    listconnections.New(connections),
 		Synchronizer: synchronizeconnection.New(synchronizeconnection.Dependencies{
 			Connections: connections,
 			Holdings:    holdings,
 			Provider:    provider,
-			Dispatcher:  dispatcher,
+			UnitOfWork:  unitOfWork,
 			Now:         time.Now,
 			NewID:       uuid.New,
 		}),
@@ -152,12 +160,12 @@ func newPortfolio(selected providers, allocation string, db *sql.DB, log *slog.L
 			Assessments: assessments,
 			Schedule:    fee.DefaultSchedule(),
 			Policy:      fee.ChargingDisabled{},
-			Dispatcher:  dispatcher,
+			UnitOfWork:  unitOfWork,
 			Now:         time.Now,
 			NewID:       uuid.New,
 		}),
 		FeeLister:  listfeeassessments.New(assessments, fee.ChargingDisabled{}),
-		Allocation: allocationFeatures[allocation](allocationDependencies{db, connections, holdings, dispatcher}),
+		Allocation: allocationFeatures[allocation](allocationDependencies{db, connections, holdings, unitOfWork}),
 	}
 }
 

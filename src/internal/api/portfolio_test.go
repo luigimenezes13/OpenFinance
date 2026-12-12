@@ -18,7 +18,8 @@ import (
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
-	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
+	"github.com/luigimenezes13/OpenFinance/src/internal/outbox"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventmapper"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessinvestorprofile"
 	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/assessperformancefee"
@@ -44,13 +45,13 @@ func emailVerifier(_ context.Context, token string) (user.Identity, error) {
 func newPortfolio(db *sql.DB, cdi benchmark.Benchmark, allocation func(*sql.DB) AllocationFeature) *Portfolio {
 	connections := persistence.NewConnections(db)
 	holdings := persistence.NewHoldings(db)
-	dispatcher := eventlog.New(slog.New(slog.DiscardHandler))
+	unitOfWork := outboxUnitOfWork(db)
 	provider := mockbank.Investments{}
 	return &Portfolio{
-		Connector: connectinstitution.New(connections, provider, dispatcher, time.Now, uuid.New),
+		Connector: connectinstitution.New(connections, provider, unitOfWork, time.Now, uuid.New),
 		Lister:    listconnections.New(connections),
 		Synchronizer: synchronizeconnection.New(synchronizeconnection.Dependencies{
-			Connections: connections, Holdings: holdings, Provider: provider, Dispatcher: dispatcher, Now: time.Now, NewID: uuid.New,
+			Connections: connections, Holdings: holdings, Provider: provider, UnitOfWork: unitOfWork, Now: time.Now, NewID: uuid.New,
 		}),
 		Consolidator: consolidateportfolio.New(connections, holdings),
 		Measurer:     measureperformance.New(persistence.NewHistory(db), cdi, time.Now),
@@ -60,7 +61,7 @@ func newPortfolio(db *sql.DB, cdi benchmark.Benchmark, allocation func(*sql.DB) 
 			Assessments: persistence.NewFeeAssessments(db),
 			Schedule:    fee.DefaultSchedule(),
 			Policy:      fee.ChargingDisabled{},
-			Dispatcher:  dispatcher,
+			UnitOfWork:  unitOfWork,
 			Now:         feeClock,
 			NewID:       uuid.New,
 		}),
@@ -69,12 +70,21 @@ func newPortfolio(db *sql.DB, cdi benchmark.Benchmark, allocation func(*sql.DB) 
 	}
 }
 
+// outboxUnitOfWork stores the events in the outbox of db, with the log as its
+// only subscriber, and starts no worker.
+func outboxUnitOfWork(db *sql.DB) *persistence.UnitOfWork {
+	mappers := must(outbox.NewMappers(eventmapper.All()...))
+	subscriptions := must(outbox.NewSubscriptions(outbox.NewDomainEventLog(slog.New(slog.DiscardHandler), mappers.EventNames()...)))
+	queue := must(outbox.NewQueue(db, subscriptions, outbox.DefaultConfig(slog.New(slog.DiscardHandler))))
+	return persistence.NewUnitOfWork(db, queue.Writer(mappers))
+}
+
 func allocationOff(*sql.DB) AllocationFeature { return AllocationOff{} }
 
 func allocationOn(db *sql.DB) AllocationFeature {
 	profiles := persistence.NewInvestorProfiles(db)
 	return AllocationOn{
-		Assessor: assessinvestorprofile.New(profiles, eventlog.New(slog.New(slog.DiscardHandler)), feeClock),
+		Assessor: assessinvestorprofile.New(profiles, outboxUnitOfWork(db), feeClock),
 		Reader:   readinvestorprofile.New(profiles),
 		Measurer: measureallocationdrift.New(measureallocationdrift.Dependencies{
 			Profiles: profiles, Connections: persistence.NewConnections(db), Holdings: persistence.NewHoldings(db), Now: feeClock,
