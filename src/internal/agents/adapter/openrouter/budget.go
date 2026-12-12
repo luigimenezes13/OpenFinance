@@ -2,11 +2,16 @@ package openrouter
 
 import (
 	"errors"
+	"fmt"
 	"sync/atomic"
 )
 
+// MaxCalls is the ceiling of calls per process run. The configuration may
+// only lower it: the budget refuses to be built above it.
+const MaxCalls = 20
+
 var (
-	ErrCallLimit       = errors.New("openrouter: the call limit must be a positive integer")
+	ErrCallLimit       = fmt.Errorf("openrouter: the call limit must be an integer from 1 to %d", MaxCalls)
 	ErrBudgetExhausted = errors.New("openrouter: call budget exhausted")
 )
 
@@ -18,7 +23,7 @@ type CallBudget struct {
 }
 
 func NewCallBudget(limit int) (*CallBudget, error) {
-	if limit <= 0 {
+	if limit < 1 || limit > MaxCalls {
 		return nil, ErrCallLimit
 	}
 	budget := &CallBudget{}

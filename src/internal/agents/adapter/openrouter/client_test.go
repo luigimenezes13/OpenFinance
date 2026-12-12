@@ -1,10 +1,12 @@
 package openrouter_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,6 +34,7 @@ const (
 	investorID    = "7d1c4c1e-0000-4000-8000-0000000000a1"
 	holdingName   = "CDB Banco Mock 2028"
 	institutionOf = "Banco Mock"
+	wordedText    = "O CDI rendeu 1,01% no período."
 )
 
 var (
@@ -41,6 +44,7 @@ var (
 		must(suggestion.NewCheckedPoint("Retorno da carteira", "0,42%")),
 		must(suggestion.NewCheckedPoint("Retorno do CDI", "1,01%")),
 	)).Points()
+	discard = slog.New(slog.DiscardHandler)
 )
 
 type received struct {
@@ -63,23 +67,44 @@ func chosen(content string) answer {
 	return answer{http.StatusOK, `{"choices":[{"message":{"role":"assistant","content":` + string(must(json.Marshal(content))) + `}}]}`}
 }
 
+func chosenWithUsage(content, usage string) answer {
+	return answer{http.StatusOK, `{"choices":[{"message":{"role":"assistant","content":` + string(must(json.Marshal(content))) + `}}],"usage":` + usage + `}`}
+}
+
+var (
+	rateLimited = answer{http.StatusTooManyRequests, `{"error":{"message":"Rate limit exceeded: free-models-per-day"}}`}
+	broken      = answer{status: -1}
+)
+
 // openRouter answers each request with the next answer, repeating the last
-// one, and remembers every request.
+// one, and remembers every request. The broken answer drops the connection.
 type openRouter struct {
 	mutex    sync.Mutex
 	answers  []answer
 	received []received
 }
 
-func (o *openRouter) start(t *testing.T, limit int, answers ...answer) *openrouter.Client {
+func (o *openRouter) start(t *testing.T, limit int, log *slog.Logger, answers ...answer) *openrouter.Client {
 	t.Helper()
 	o.answers = answers
 	server := httptest.NewServer(http.HandlerFunc(o.serve))
 	t.Cleanup(server.Close)
-	return openrouter.New(openrouter.Settings{BaseURL: server.URL + "/", Key: testKey, Model: primary, FallbackModel: fallback}, must(openrouter.NewCallBudget(limit)))
+	settings := openrouter.Settings{BaseURL: server.URL + "/", Key: testKey, Model: primary, FallbackModel: fallback}
+	return openrouter.New(settings, must(openrouter.NewCallBudget(limit)), log)
 }
 
 func (o *openRouter) serve(w http.ResponseWriter, r *http.Request) {
+	next := o.record(r)
+	if next == broken {
+		connection, _, _ := w.(http.Hijacker).Hijack()
+		connection.Close()
+		return
+	}
+	w.WriteHeader(next.status)
+	w.Write([]byte(next.body))
+}
+
+func (o *openRouter) record(r *http.Request) answer {
 	raw, _ := io.ReadAll(r.Body)
 	var body struct {
 		Model       string      `json:"model"`
@@ -97,11 +122,9 @@ func (o *openRouter) serve(w http.ResponseWriter, r *http.Request) {
 		got.User = message.Content
 	}
 	o.mutex.Lock()
+	defer o.mutex.Unlock()
 	o.received = append(o.received, got)
-	next := o.answers[min(len(o.received), len(o.answers))-1]
-	o.mutex.Unlock()
-	w.WriteHeader(next.status)
-	w.Write([]byte(next.body))
+	return o.answers[min(len(o.received), len(o.answers))-1]
 }
 
 func (o *openRouter) models() []string {
@@ -120,12 +143,16 @@ func (o *openRouter) calls() int {
 	return len(o.received)
 }
 
+func word(t *testing.T, client *openrouter.Client) (string, error) {
+	return client.Word(t.Context(), watcher, suggestion.ReviewPerformanceReport, checked)
+}
+
 func TestClientWord(t *testing.T) {
 	t.Run("should ask the chat completions of the primary model with the key and only the checked points", func(t *testing.T) {
 		server := &openRouter{}
-		client := server.start(t, 20, chosen("  A carteira rendeu 0,42% e o CDI rendeu 1,01%.  "))
+		client := server.start(t, 20, discard, chosen("  A carteira rendeu 0,42% e o CDI rendeu 1,01%.  "))
 
-		text, err := client.Word(t.Context(), watcher, suggestion.ReviewPerformanceReport, checked)
+		text, err := word(t, client)
 
 		if err != nil || text != "A carteira rendeu 0,42% e o CDI rendeu 1,01%." {
 			t.Fatalf("Word() = %q, %v, want the content of the first choice", text, err)
@@ -150,43 +177,71 @@ func TestClientWord(t *testing.T) {
 			}
 		}
 	})
-	fallbacks := []struct {
+	t.Run("should never ask for more than 300 tokens, the fallback included", func(t *testing.T) {
+		server := &openRouter{}
+		client := server.start(t, 20, discard, rateLimited, chosen(wordedText))
+
+		word(t, client)
+
+		for _, request := range server.received {
+			if request.MaxTokens < 1 || request.MaxTokens > 300 {
+				t.Errorf("max_tokens of %s = %d, want at most 300", request.Model, request.MaxTokens)
+			}
+		}
+	})
+	t.Run("should ask the fallback model once when the primary is rate limited", func(t *testing.T) {
+		server := &openRouter{}
+		client := server.start(t, 20, discard, rateLimited, chosen(wordedText))
+
+		text, err := word(t, client)
+
+		if err != nil || text != wordedText {
+			t.Errorf("Word() = %q, %v, want the text of the fallback", text, err)
+		}
+		if diff := cmp.Diff([]string{primary, fallback}, server.models()); diff != "" {
+			t.Errorf("models asked mismatch (-want +got):\n%s", diff)
+		}
+	})
+	t.Run("should fail when the fallback fails too", func(t *testing.T) {
+		server := &openRouter{}
+		client := server.start(t, 20, discard, rateLimited, answer{http.StatusBadGateway, ``})
+
+		if _, err := word(t, client); err == nil || server.calls() != 2 {
+			t.Errorf("Word() error = %v after %d calls, want an error after two", err, server.calls())
+		}
+	})
+	noFallback := []struct {
 		name    string
 		failure answer
 	}{
-		{"should ask the fallback model once when the primary answers 500", answer{http.StatusInternalServerError, `{"error":{"message":"down"}}`}},
-		{"should ask the fallback model once when the primary answers no choice", answer{http.StatusOK, `{"choices":[]}`}},
-		{"should ask the fallback model once when the primary answers a blank content", chosen("   ")},
-		{"should ask the fallback model once when the primary answers something unreadable", answer{http.StatusOK, `not json`}},
+		{"should not ask the fallback when the primary answers 500", answer{http.StatusInternalServerError, `{"error":{"message":"down"}}`}},
+		{"should not ask the fallback when the primary answers 502", answer{http.StatusBadGateway, ``}},
+		{"should not ask the fallback when the primary refuses the key", answer{http.StatusUnauthorized, `{"error":{"message":"No auth credentials found"}}`}},
+		{"should not ask the fallback when the primary answers no choice", answer{http.StatusOK, `{"choices":[]}`}},
+		{"should not ask the fallback when the primary answers a blank content", chosen("   ")},
+		{"should not ask the fallback when the primary answers something unreadable", answer{http.StatusOK, `not json`}},
+		{"should not ask the fallback when the connection to the primary breaks", broken},
 	}
-	for _, tt := range fallbacks {
+	for _, tt := range noFallback {
 		t.Run(tt.name, func(t *testing.T) {
 			server := &openRouter{}
-			client := server.start(t, 20, tt.failure, chosen("O CDI rendeu 1,01%."))
+			client := server.start(t, 20, discard, tt.failure, chosen(wordedText))
 
-			text, err := client.Word(t.Context(), watcher, suggestion.ReviewPerformanceReport, checked)
+			text, err := word(t, client)
 
-			if err != nil || text != "O CDI rendeu 1,01%." {
-				t.Errorf("Word() = %q, %v, want the text of the fallback", text, err)
+			if err == nil {
+				t.Errorf("Word() = %q, want an error", text)
 			}
-			if diff := cmp.Diff([]string{primary, fallback}, server.models()); diff != "" {
+			if diff := cmp.Diff([]string{primary}, server.models()); diff != "" {
 				t.Errorf("models asked mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
-	t.Run("should fail when the fallback fails too", func(t *testing.T) {
-		server := &openRouter{}
-		client := server.start(t, 20, answer{http.StatusBadGateway, ``})
-
-		if _, err := client.Word(t.Context(), watcher, suggestion.ReviewPerformanceReport, checked); err == nil || server.calls() != 2 {
-			t.Errorf("Word() error = %v after %d calls, want an error after two", err, server.calls())
-		}
-	})
 	t.Run("should never put the key in the error of a refused key", func(t *testing.T) {
 		server := &openRouter{}
-		client := server.start(t, 20, answer{http.StatusUnauthorized, `{"error":{"message":"No auth credentials found"}}`})
+		client := server.start(t, 20, discard, answer{http.StatusUnauthorized, `{"error":{"message":"No auth credentials found"}}`})
 
-		_, err := client.Word(t.Context(), watcher, suggestion.ReviewPerformanceReport, checked)
+		_, err := word(t, client)
 
 		if err == nil || !strings.Contains(err.Error(), "401") {
 			t.Fatalf("Word() error = %v, want the status 401", err)
@@ -200,11 +255,11 @@ func TestClientWord(t *testing.T) {
 func TestClientCallBudget(t *testing.T) {
 	t.Run("should count every attempt, the fallback included, and stop at the limit without calling", func(t *testing.T) {
 		server := &openRouter{}
-		client := server.start(t, 3, answer{http.StatusInternalServerError, ``})
+		client := server.start(t, 3, discard, rateLimited)
 
-		_, first := client.Word(t.Context(), watcher, suggestion.ReviewPerformanceReport, checked)
-		_, second := client.Word(t.Context(), watcher, suggestion.ReviewPerformanceReport, checked)
-		_, third := client.Word(t.Context(), watcher, suggestion.ReviewPerformanceReport, checked)
+		_, first := word(t, client)
+		_, second := word(t, client)
+		_, third := word(t, client)
 
 		if errors.Is(first, openrouter.ErrBudgetExhausted) || !errors.Is(second, openrouter.ErrBudgetExhausted) || !errors.Is(third, openrouter.ErrBudgetExhausted) {
 			t.Errorf("Word() errors = %v, %v, %v, want the budget exhausted on the second and third", first, second, third)
@@ -213,12 +268,27 @@ func TestClientCallBudget(t *testing.T) {
 			t.Errorf("calls = %d, want 3", server.calls())
 		}
 	})
+	t.Run("should refuse the 21st call without reaching the server even when every call succeeds", func(t *testing.T) {
+		server := &openRouter{}
+		client := server.start(t, 20, discard, chosen(wordedText))
+		for call := range 20 {
+			if _, err := word(t, client); err != nil {
+				t.Fatalf("call %d: Word() error = %v, want nil", call+1, err)
+			}
+		}
+
+		_, err := word(t, client)
+
+		if !errors.Is(err, openrouter.ErrBudgetExhausted) || server.calls() != 20 {
+			t.Errorf("21st Word() error = %v after %d calls, want the budget exhausted after 20", err, server.calls())
+		}
+	})
 	t.Run("should spend the budget once per call when words are asked at the same time", func(t *testing.T) {
 		server := &openRouter{}
-		client := server.start(t, 5, chosen("O CDI rendeu 1,01%."))
+		client := server.start(t, 5, discard, chosen(wordedText))
 		var wait sync.WaitGroup
 		for range 20 {
-			wait.Go(func() { client.Word(t.Context(), watcher, suggestion.ReviewPerformanceReport, checked) })
+			wait.Go(func() { word(t, client) })
 		}
 		wait.Wait()
 
@@ -226,8 +296,15 @@ func TestClientCallBudget(t *testing.T) {
 			t.Errorf("calls = %d, want 5", server.calls())
 		}
 	})
-	for _, limit := range []int{0, -1} {
-		t.Run("should refuse a limit that is not positive", func(t *testing.T) {
+	t.Run("should build a budget from 1 to 20 calls", func(t *testing.T) {
+		for _, limit := range []int{1, 20} {
+			if _, err := openrouter.NewCallBudget(limit); err != nil {
+				t.Errorf("NewCallBudget(%d) error = %v, want nil", limit, err)
+			}
+		}
+	})
+	for _, limit := range []int{0, -1, 21, 1000} {
+		t.Run("should refuse a budget that is not from 1 to 20 calls", func(t *testing.T) {
 			if _, err := openrouter.NewCallBudget(limit); !errors.Is(err, openrouter.ErrCallLimit) {
 				t.Errorf("NewCallBudget(%d) error = %v, want %v", limit, err, openrouter.ErrCallLimit)
 			}
@@ -235,10 +312,79 @@ func TestClientCallBudget(t *testing.T) {
 	}
 }
 
+func TestClientCostLog(t *testing.T) {
+	const prompt = "Pontos conferidos"
+	tests := []struct {
+		name    string
+		answers []answer
+		want    []string
+	}{
+		{
+			"should log the model, the tokens and the cost the API reported",
+			[]answer{chosenWithUsage(wordedText, `{"prompt_tokens":123,"completion_tokens":31,"total_tokens":154,"cost":0.0000123}`)},
+			[]string{"level=INFO", "model=" + primary, "prompt_tokens=123", "completion_tokens=31", "cost=0.0000123"},
+		},
+		{
+			"should log an absent cost as absent",
+			[]answer{chosenWithUsage(wordedText, `{"prompt_tokens":123,"completion_tokens":31}`)},
+			[]string{"level=INFO", "model=" + primary, "prompt_tokens=123", "completion_tokens=31", "cost=absent"},
+		},
+		{
+			"should log absent tokens and cost when the API reports no usage",
+			[]answer{chosen(wordedText)},
+			[]string{"level=INFO", "prompt_tokens=absent", "completion_tokens=absent", "cost=absent"},
+		},
+		{
+			"should log the cost of the fallback model that answered",
+			[]answer{rateLimited, chosenWithUsage(wordedText, `{"prompt_tokens":120,"completion_tokens":20,"cost":0.00004}`)},
+			[]string{"level=INFO", "model=" + fallback, "prompt_tokens=120", "completion_tokens=20", "cost=0.00004"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logged bytes.Buffer
+			server := &openRouter{}
+			client := server.start(t, 20, slog.New(slog.NewTextHandler(&logged, nil)), tt.answers...)
+
+			if _, err := word(t, client); err != nil {
+				t.Fatalf("Word() error = %v, want nil", err)
+			}
+
+			line := logged.String()
+			for _, want := range tt.want {
+				if !strings.Contains(line, want) {
+					t.Errorf("log = %q, want it to carry %q", line, want)
+				}
+			}
+			for _, private := range []string{testKey, "Bearer", prompt, wordedText} {
+				if strings.Contains(line, private) {
+					t.Errorf("log = %q, want it without %q", line, private)
+				}
+			}
+		})
+	}
+	t.Run("should log no cost for a call that failed", func(t *testing.T) {
+		var logged bytes.Buffer
+		server := &openRouter{}
+		client := server.start(t, 20, slog.New(slog.NewTextHandler(&logged, nil)), answer{http.StatusInternalServerError, ``})
+
+		word(t, client)
+
+		if strings.Contains(logged.String(), "cost=") {
+			t.Errorf("log = %q, want no cost line", logged.String())
+		}
+	})
+}
+
 func TestClientDeadline(t *testing.T) {
-	t.Run("should give up when the context runs out of time", func(t *testing.T) {
+	t.Run("should give up when the context runs out of time and not ask the fallback", func(t *testing.T) {
 		release := make(chan struct{})
+		var mutex sync.Mutex
+		calls := 0
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mutex.Lock()
+			calls++
+			mutex.Unlock()
 			select {
 			case <-r.Context().Done():
 			case <-release:
@@ -246,7 +392,7 @@ func TestClientDeadline(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 		t.Cleanup(func() { close(release) })
-		client := openrouter.New(openrouter.Settings{BaseURL: server.URL, Key: testKey, Model: primary, FallbackModel: fallback}, must(openrouter.NewCallBudget(20)))
+		client := openrouter.New(openrouter.Settings{BaseURL: server.URL, Key: testKey, Model: primary, FallbackModel: fallback}, must(openrouter.NewCallBudget(20)), discard)
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
 
@@ -258,6 +404,11 @@ func TestClientDeadline(t *testing.T) {
 		}
 		if elapsed := time.Since(started); elapsed > 5*time.Second {
 			t.Errorf("Word() took %v, want it to stop at the deadline", elapsed)
+		}
+		mutex.Lock()
+		defer mutex.Unlock()
+		if calls != 1 {
+			t.Errorf("calls = %d, want 1", calls)
 		}
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -36,31 +37,34 @@ type Settings struct {
 type Client struct {
 	settings Settings
 	budget   *CallBudget
+	log      *slog.Logger
 	http     *http.Client
 }
 
 var _ agent.Wording = (*Client)(nil)
 
-func New(settings Settings, budget *CallBudget) *Client {
+func New(settings Settings, budget *CallBudget, log *slog.Logger) *Client {
 	settings.BaseURL = strings.TrimRight(settings.BaseURL, "/")
 	return &Client{
 		settings: settings,
 		budget:   budget,
+		log:      log,
 		http: &http.Client{
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
 }
 
-// Word asks the model and, when it fails, the fallback model once. Each
-// attempt spends one call of the budget and lasts at most CallTimeout. The
-// author and the action are not sent: the model reads the checked points
-// only.
+// Word asks the model and, only when it is rate limited, the fallback model
+// once: any other failure of the model is returned, so a paid fallback is
+// never spent on an error it would repeat. Each attempt spends one call of
+// the budget and lasts at most CallTimeout. The author and the action are not
+// sent: the model reads the checked points only.
 func (c *Client) Word(ctx context.Context, _ suggestion.AgentKey, _ suggestion.Action, points suggestion.CheckedPoints) (string, error) {
 	messages := messagesFor(points)
 	text, err := c.ask(ctx, c.settings.Model, messages)
-	if err == nil {
-		return text, nil
+	if !errors.Is(err, errRateLimited) {
+		return text, err
 	}
 	text, fallbackErr := c.ask(ctx, c.settings.FallbackModel, messages)
 	if fallbackErr != nil {
@@ -86,7 +90,23 @@ func (c *Client) ask(ctx context.Context, model string, messages []message) (str
 	if err != nil {
 		return "", fmt.Errorf("openrouter: %s: %w", model, err)
 	}
-	return textOf(model, status, body)
+	answered, err := replyOf(model, status, body)
+	if err != nil {
+		return "", err
+	}
+	c.logCost(ctx, model, answered.usage)
+	return answered.text, nil
+}
+
+// logCost writes what the API says the call cost, as it wrote it. Never the
+// key, the prompt or the answer.
+func (c *Client) logCost(ctx context.Context, model string, spent usage) {
+	c.log.InfoContext(ctx, "agents: openrouter call cost",
+		"model", model,
+		"prompt_tokens", reported(spent.PromptTokens),
+		"completion_tokens", reported(spent.CompletionTokens),
+		"cost", reported(spent.Cost),
+	)
 }
 
 func (c *Client) requestFor(ctx context.Context, chat chatRequest) (*http.Request, error) {

@@ -83,7 +83,7 @@ func wordByOpenRouter(c openRouterConfig, log *slog.Logger) (agent.Decorator, er
 	if err != nil {
 		return nil, err
 	}
-	return worded.Decorator(openrouter.New(c.settings, budget), log), nil
+	return worded.Decorator(openrouter.New(c.settings, budget, log), log), nil
 }
 
 func decoratedCatalog(d agentsDependencies) ([]agent.Agent, error) {
