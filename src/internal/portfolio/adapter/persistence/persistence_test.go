@@ -305,6 +305,19 @@ func TestHistory(t *testing.T) {
 			}
 		})
 	}
+	t.Run("should read everything recorded up to a day, from the first day ever", func(t *testing.T) {
+		positions, err := s.history.Positions(t.Context(), ana, shared.Until(december10))
+		if err != nil {
+			t.Fatalf("Positions() error = %v", err)
+		}
+		movements, err := s.history.Movements(t.Context(), ana, shared.Until(december10))
+		if err != nil {
+			t.Fatalf("Movements() error = %v", err)
+		}
+		if len(positions) != 1 || positions[0].Snapshot.Net().Cents() != 900 || len(movements) != 1 || movements[0].Movement.Reference() != "mv-1" {
+			t.Errorf("Until(december 10) = %v, %v, want the snapshot of 900 and mv-1", positions, movements)
+		}
+	})
 	t.Run("should tell which holding recorded each entry", func(t *testing.T) {
 		period := mustID(shared.NewDateRange(december11, december11))
 		positions, _ := s.history.Positions(t.Context(), ana, period)
