@@ -307,6 +307,8 @@ func TestReportMovement(t *testing.T) {
 		{"should keep the amount positive", `"amount":1000`, `"amount":-1000`, "BRL", func(m *institution.ReportedMovement) {}},
 		{"should round an amount with more places half to even", `"amount":1000`, `"amount":1000.125`, "BRL", func(m *institution.ReportedMovement) { m.Amount = inBRL(100012) }},
 		{"should take the currency of the investment", "", "", "USD", func(m *institution.ReportedMovement) { m.Amount = inUSD(100000) }},
+		{"should skip interest credited to the position, which is no flow", `"BUY"`, `"INTEREST"`, "BRL", nil},
+		{"should skip an amortization credited to the position", `"BUY"`, `"AMORTIZATION"`, "BRL", nil},
 		{"should skip a transfer without an amount", `"BUY","movementType":"CREDIT","amount":1000`, `"TRANSFER","movementType":"CREDIT","amount":null`, "BRL", nil},
 		{"should skip a transfer of zero", `"BUY","movementType":"CREDIT","amount":1000`, `"TRANSFER","movementType":"DEBIT","amount":0`, "BRL", nil},
 		{"should skip an amount that rounds to zero", `"amount":1000`, `"amount":0.004`, "BRL", nil},
