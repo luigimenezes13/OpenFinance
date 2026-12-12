@@ -17,7 +17,7 @@ import (
 func TestMigrate(t *testing.T) {
 	db := postgrestest.NewEmpty(t)
 
-	files := []string{"0001_init.sql", "0002_portfolio.sql", "0003_benchmark_rates.sql", "0004_portfolio_fee_assessments.sql", "0005_portfolio_investor_profiles.sql", "0006_outbox_events.sql"}
+	files := []string{"0001_init.sql", "0002_portfolio.sql", "0003_benchmark_rates.sql", "0004_portfolio_fee_assessments.sql", "0005_portfolio_investor_profiles.sql", "0006_outbox_events.sql", "0007_agent_suggestions.sql"}
 	river := []string{"river 001", "river 002", "river 003", "river 004", "river 005", "river 006", "river 007", "river 008"}
 	for _, want := range [][]string{slices.Concat(files, river), nil} {
 		got, err := postgres.Migrate(t.Context(), db)
@@ -72,7 +72,7 @@ func addedTables(lines []string) []string {
 // isAddedBySrc names river_migration too: deprecated applies the SQL of River
 // with Atlas, without the table where River keeps its own versions.
 func isAddedBySrc(line string) bool {
-	return slices.ContainsFunc([]string{"portfolio_", "benchmark_rates ", "outbox_events ", "river_migration "}, func(prefix string) bool {
+	return slices.ContainsFunc([]string{"portfolio_", "benchmark_rates ", "outbox_events ", "agent_suggestions ", "river_migration "}, func(prefix string) bool {
 		return strings.HasPrefix(line, prefix)
 	})
 }
