@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/luigimenezes13/OpenFinance/src/internal/api"
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/pluggy"
@@ -43,14 +44,37 @@ func TestProvidersOf(t *testing.T) {
 
 func TestNewPortfolio(t *testing.T) {
 	t.Run("should serve a portfolio with any investment provider", func(t *testing.T) {
-		if got := newPortfolio(providersOf["mock"](config{}, nil), nil, slog.New(slog.DiscardHandler)); got == nil || got.Measurer == nil {
+		if got := newPortfolio(providersOf["mock"](config{}, nil), "off", nil, slog.New(slog.DiscardHandler)); got == nil || got.Measurer == nil {
 			t.Error("newPortfolio() = nil, want a portfolio")
 		}
 	})
 	t.Run("should assess and list the performance fee", func(t *testing.T) {
-		got := newPortfolio(providersOf["mock"](config{}, nil), nil, slog.New(slog.DiscardHandler))
+		got := newPortfolio(providersOf["mock"](config{}, nil), "off", nil, slog.New(slog.DiscardHandler))
 		if got.FeeAssessor == nil || got.FeeLister == nil {
 			t.Errorf("newPortfolio() = %+v, want the use cases of the performance fee", got)
+		}
+	})
+}
+
+func TestNewPortfolioAllocation(t *testing.T) {
+	t.Run("should serve no use case of the allocation while it is off", func(t *testing.T) {
+		got := newPortfolio(providersOf["mock"](config{}, nil), "off", nil, slog.New(slog.DiscardHandler))
+		if got.Allocation != api.AllocationFeature(api.AllocationOff{}) {
+			t.Errorf("newPortfolio(off).Allocation = %#v, want AllocationOff", got.Allocation)
+		}
+	})
+	t.Run("should serve the profile and the drift when it is on", func(t *testing.T) {
+		got := newPortfolio(providersOf["mock"](config{}, nil), "on", nil, slog.New(slog.DiscardHandler))
+		on, isOn := got.Allocation.(api.AllocationOn)
+		if !isOn || on.Assessor == nil || on.Reader == nil || on.Measurer == nil {
+			t.Errorf("newPortfolio(on).Allocation = %#v, want AllocationOn with its use cases", got.Allocation)
+		}
+	})
+	t.Run("should know every value that the configuration accepts", func(t *testing.T) {
+		for _, value := range []string{"off", "on"} {
+			if allocationFeatures[value] == nil {
+				t.Errorf("allocationFeatures[%s] is missing", value)
+			}
 		}
 	})
 }

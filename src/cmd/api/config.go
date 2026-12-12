@@ -18,21 +18,24 @@ type config struct {
 	pluggyBaseURL      string
 
 	benchmarkBaseURL string
+
+	allocationSuggestion string
 }
 
 // loadConfig reads the configuration through getenv. The provider has no
 // default, so a process never shows mock money by accident.
 func loadConfig(getenv func(string) string) (config, error) {
 	c := config{
-		databaseURL:        getenv("DATABASE_URL"),
-		googleClientID:     getenv("GOOGLE_CLIENT_ID"),
-		origins:            splitList(getenv("CORS_ALLOWED_ORIGINS")),
-		addr:               getenv("HTTP_ADDR"),
-		provider:           getenv("OPENFINANCE_PROVIDER"),
-		pluggyClientID:     getenv("PLUGGY_CLIENT_ID"),
-		pluggyClientSecret: getenv("PLUGGY_CLIENT_SECRET"),
-		pluggyBaseURL:      getenv("PLUGGY_BASE_URL"),
-		benchmarkBaseURL:   getenv("BENCHMARK_BASE_URL"),
+		databaseURL:          getenv("DATABASE_URL"),
+		googleClientID:       getenv("GOOGLE_CLIENT_ID"),
+		origins:              splitList(getenv("CORS_ALLOWED_ORIGINS")),
+		addr:                 getenv("HTTP_ADDR"),
+		provider:             getenv("OPENFINANCE_PROVIDER"),
+		pluggyClientID:       getenv("PLUGGY_CLIENT_ID"),
+		pluggyClientSecret:   getenv("PLUGGY_CLIENT_SECRET"),
+		pluggyBaseURL:        getenv("PLUGGY_BASE_URL"),
+		benchmarkBaseURL:     getenv("BENCHMARK_BASE_URL"),
+		allocationSuggestion: getenv("ALLOCATION_SUGGESTION"),
 	}
 	if c.addr == "" {
 		c.addr = ":8080"
@@ -42,6 +45,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if c.benchmarkBaseURL == "" {
 		c.benchmarkBaseURL = "https://api.bcb.gov.br"
+	}
+	if c.allocationSuggestion == "" {
+		c.allocationSuggestion = "off"
 	}
 
 	if c.databaseURL == "" {
@@ -58,6 +64,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if err := requireChargingOff(getenv("PERFORMANCE_FEE_CHARGING")); err != nil {
 		return config{}, err
+	}
+	if _, known := allocationFeatures[c.allocationSuggestion]; !known {
+		return config{}, fmt.Errorf("ALLOCATION_SUGGESTION must be on or off, got %q", c.allocationSuggestion)
 	}
 	return c, nil
 }
