@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,10 +12,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/luigimenezes13/OpenFinance/src/internal/api"
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
 	"github.com/luigimenezes13/OpenFinance/src/internal/mockbank"
 	"github.com/luigimenezes13/OpenFinance/src/internal/pluggy"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/eventlog"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/adapter/persistence"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/connectinstitution"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/consolidateportfolio"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/listconnections"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/application/synchronizeconnection"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
 	"github.com/luigimenezes13/OpenFinance/src/internal/postgres"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
@@ -47,15 +57,46 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), newProvider(c), db.PingContext, log)
+	selected := providersOf[c.provider](c)
+	s := api.NewServer(ledger.NewStore(db), user.NewStore(db, verify), selected.ledger, newPortfolio(selected.investments, db, log), db.PingContext, log)
 	return serve(ctx, log, &http.Server{Addr: c.addr, Handler: s.Handler(c.origins)})
 }
 
-func newProvider(c config) ledger.Provider {
-	if c.provider == "mock" {
-		return mockbank.Bank{}
+// providers are what one provider reads: bank accounts and investments.
+type providers struct {
+	ledger      ledger.Provider
+	investments institution.Provider
+}
+
+var providersOf = map[string]func(config) providers{
+	"mock":   func(config) providers { return providers{mockbank.Bank{}, mockbank.Investments{}} },
+	"pluggy": pluggyProviders,
+}
+
+// pluggyProviders share one client, so the bank accounts and the investments
+// log in once and use the same key.
+func pluggyProviders(c config) providers {
+	client := pluggy.New(c.pluggyBaseURL, c.pluggyClientID, c.pluggyClientSecret)
+	return providers{client, pluggy.NewInvestments(client)}
+}
+
+func newPortfolio(provider institution.Provider, db *sql.DB, log *slog.Logger) *api.Portfolio {
+	connections := persistence.NewConnections(db)
+	holdings := persistence.NewHoldings(db)
+	dispatcher := eventlog.New(log)
+	return &api.Portfolio{
+		Connector: connectinstitution.New(connections, provider, dispatcher, time.Now, uuid.New),
+		Lister:    listconnections.New(connections),
+		Synchronizer: synchronizeconnection.New(synchronizeconnection.Dependencies{
+			Connections: connections,
+			Holdings:    holdings,
+			Provider:    provider,
+			Dispatcher:  dispatcher,
+			Now:         time.Now,
+			NewID:       uuid.New,
+		}),
+		Consolidator: consolidateportfolio.New(connections, holdings),
 	}
-	return pluggy.New(c.pluggyBaseURL, c.pluggyClientID, c.pluggyClientSecret)
 }
 
 // serve runs srv until ctx is done, then waits for the requests in flight.

@@ -5,6 +5,10 @@ import (
 	"net/http"
 
 	"github.com/luigimenezes13/OpenFinance/src/internal/ledger"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/connection"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/holding"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/institution"
+	"github.com/luigimenezes13/OpenFinance/src/internal/portfolio/domain/shared"
 	"github.com/luigimenezes13/OpenFinance/src/internal/user"
 )
 
@@ -57,6 +61,16 @@ var errorCodes = []struct {
 	{ledger.ErrConsentExpired, http.StatusConflict, "consent_expired"},
 	{ledger.ErrAccountCurrency, http.StatusUnprocessableEntity, "currency_mismatch"},
 	{ledger.ErrExternalRef, http.StatusUnprocessableEntity, "invalid_external_ref"},
+
+	{shared.ErrForbidden, http.StatusForbidden, "forbidden"},
+	{connection.ErrItemReference, http.StatusUnprocessableEntity, "invalid_item_id"},
+	{connection.ErrNotFound, http.StatusNotFound, "connection_not_found"},
+	{connection.ErrAlreadyConnected, http.StatusConflict, "connection_already_exists"},
+	{connection.ErrProviderMismatch, http.StatusUnprocessableEntity, "provider_mismatch"},
+	{holding.ErrConflict, http.StatusConflict, "synchronization_conflict"},
+	{institution.ErrItemNotFound, http.StatusUnprocessableEntity, "item_not_found"},
+	{institution.ErrConsentExpired, http.StatusConflict, "consent_expired"},
+	{institution.ErrProviderUnavailable, http.StatusBadGateway, "provider_unavailable"},
 }
 
 // fail answers the request with err. An unexpected error goes to the log, and

@@ -13,17 +13,18 @@ import (
 
 // Server answers the API requests. Each route is a method of it.
 type Server struct {
-	ledger   *ledger.Store
-	users    *user.Store
-	provider ledger.Provider
-	ping     func(context.Context) error
-	log      *slog.Logger
+	ledger    *ledger.Store
+	users     *user.Store
+	provider  ledger.Provider
+	portfolio *Portfolio
+	ping      func(context.Context) error
+	log       *slog.Logger
 }
 
 // NewServer returns a Server that imports from provider, and uses ping to tell
 // if the database is up.
-func NewServer(l *ledger.Store, users *user.Store, provider ledger.Provider, ping func(context.Context) error, log *slog.Logger) *Server {
-	return &Server{ledger: l, users: users, provider: provider, ping: ping, log: log}
+func NewServer(l *ledger.Store, users *user.Store, provider ledger.Provider, portfolio *Portfolio, ping func(context.Context) error, log *slog.Logger) *Server {
+	return &Server{ledger: l, users: users, provider: provider, portfolio: portfolio, ping: ping, log: log}
 }
 
 // Handler returns the routes of s. Browsers may call them from origins.
@@ -49,6 +50,8 @@ func (s *Server) Handler(origins []string) http.Handler {
 	mux.HandleFunc("GET /v1/transactions/{id}", s.auth(s.transaction))
 	mux.HandleFunc("POST /v1/transactions/import", s.auth(s.importTransactions))
 	mux.HandleFunc("PUT /v1/transactions/{id}/category", s.auth(s.categorize))
+
+	s.portfolioRoutes(mux)
 
 	return s.recoverPanic(allowOrigins(origins, mux))
 }

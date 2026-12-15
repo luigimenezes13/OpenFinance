@@ -33,7 +33,7 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 |---|---|---|
 | `DATABASE_URL` | sim | Postgres. Os alvos do `make` apontam para o banco local |
 | `GOOGLE_CLIENT_ID` | sim | Audience esperada nos ID tokens |
-| `OPENFINANCE_PROVIDER` | sim | `mock` ou `pluggy`. Não tem valor padrão, para o mock nunca passar por dinheiro de verdade. Os alvos do `make` passam `mock` |
+| `OPENFINANCE_PROVIDER` | sim | `mock` ou `pluggy`. Não tem valor padrão, para o mock nunca passar por dinheiro de verdade. Os alvos do `make` passam `mock`. O mesmo provedor lê as contas e os investimentos |
 | `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` | com `pluggy` | Exporte no shell, nunca em arquivo |
 | `PLUGGY_BASE_URL` | não | Padrão `https://api.pluggy.ai` |
 | `CORS_ALLOWED_ORIGINS` | não | Lista separada por vírgula. Vazia, nenhum cabeçalho CORS |
@@ -48,8 +48,11 @@ O container, o volume e o `financial_manager` são os mesmos. `make migrate` nun
 | `internal/api` | Rotas, handlers, JSON, autenticação, CORS e a tabela de erros |
 | `internal/ledger` | Conta, categoria, transação e importação: a regra e o SQL |
 | `internal/user` | Usuário, entrada e verificação do token |
-| `internal/pluggy` | Cliente da Pluggy. Implementa `ledger.Provider` |
-| `internal/mockbank` | Provedor falso. Implementa `ledger.Provider` |
+| `internal/pluggy` | Cliente da Pluggy. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider` |
+| `internal/mockbank` | Provedor falso. Implementa `ledger.Provider` e, com `Investments`, `institution.Provider` |
+| `internal/portfolio/domain` | A carteira de investimentos: `Connection`, `Holding`, o port `institution.Provider` e os valores comuns (`Money`, `TypedID`). Não importa nada de fora dele |
+| `internal/portfolio/application` | Um pacote por caso de uso: conectar, listar, sincronizar e consolidar. Só orquestra |
+| `internal/portfolio/adapter` | Repositórios em Postgres (`persistence`), eventos no log (`eventlog`) e a versão em memória dos testes (`memory`) |
 | `internal/postgres` | Pool, migrations e o banco descartável dos testes |
 
 ## Regras que valem em todo o código
@@ -79,6 +82,52 @@ Todas as rotas `/v1` exigem `Authorization: Bearer <token>`.
 | GET | `/v1/transactions/{id}` | Detalhe |
 | PUT | `/v1/transactions/{id}/category` | Categorizar |
 | POST | `/v1/transactions/import` | Importar do provedor |
+| POST, GET | `/v1/portfolio/connections` | Conectar uma instituição (`item_id`), listar conexões |
+| POST | `/v1/portfolio/connections/{id}/synchronizations` | Sincronizar a conexão agora |
+| GET | `/v1/portfolio/holdings` | Carteira consolidada: posições e totais por instituição, por classe e por moeda |
+
+## Carteira de investimentos
+
+O `internal/portfolio` é o único contexto em camadas, como pede o plano do gestor de investimentos: `domain` tem a regra e os ports, `application` orquestra, `adapter` fala com o banco e o log. O resto do `src/` segue plano.
+
+- **A conexão** é o consentimento do investidor numa instituição, o `item` da Pluggy. Um item pertence a uma conexão só.
+- **A sincronização** consulta o provedor antes de abrir a transação, e grava todas as posições juntas. Sincronizar duas vezes no mesmo dia deixa uma foto por posição e nenhum movimento repetido.
+- **A foto da posição** guarda bruto, líquido e impostos de um dia. Os totais da carteira somam o líquido, e nunca somam moedas diferentes.
+- **Os eventos** (`InstitutionConnected`, `PositionRecorded`, `MovementRegistered`) vão para o log depois de gravados, sem valores em dinheiro.
+- Nada aqui compra, vende, move dinheiro, cobra ou promete retorno.
+
+### Investimentos pela Pluggy
+
+Com `OPENFINANCE_PROVIDER=pluggy`, a carteira lê o item da Pluggy: `GET /items/{id}` dá o nome da instituição, `GET /v2/investments` as posições e `GET /v2/investments/{id}/transactions` os movimentos, sempre até a última página. As contas e os investimentos usam o mesmo cliente, e por isso a mesma chave.
+
+| Pluggy `type` | Classe |
+|---|---|
+| `FIXED_INCOME` | `fixed_income` |
+| `MUTUAL_FUND` | `mutual_fund` |
+| `EQUITY` | `equity` |
+| `ETF` | `etf` |
+| `SECURITY` | `pension` |
+| `COE` | `structured_note` |
+| `OTHER` | `other` |
+
+Um `type` que não está na tabela faz a sincronização falhar, em vez de cair numa classe por palpite.
+
+- **Valores da posição.** O líquido é o `balance`, o bruto é o `amount` (sem ele, o bruto é o líquido) e os impostos são `taxes` mais `taxes2`, com nulo valendo zero. A data da foto é a `date` da cota. `TOTAL_WITHDRAWAL` encerra a posição; `ACTIVE`, `PENDING` e nulo a mantêm.
+- **Nome.** Sem `name`, a posição usa o `code` (CNPJ do fundo ou ticker), depois o `isin` e por último o id da Pluggy.
+- **Movimentos.** `BUY` é aporte, `SELL` é resgate, `TAX` é imposto, `INTEREST` e `AMORTIZATION` são rendimento pago, e `TRANSFER` é entrada com `movementType` `CREDIT` e saída com `DEBIT` ou nulo, o padrão da Pluggy. O valor é sempre positivo. Resgate e rendimento usam o `netAmount`, o que de fato saiu da posição, e caem no `amount` sem ele; o resto usa o `amount`. Movimento sem valor, como transferência de cotas sem `amount`, fica de fora.
+- **Moeda dos movimentos.** A transação da Pluggy não traz moeda, então a sincronização lê `GET /investments/{id}` para saber a moeda da posição.
+- **Centavos.** Valor com mais de duas casas é arredondado no texto, metade para o par, sem passar por `float`. As contas continuam recusando a terceira casa.
+
+Para testar na sandbox da Pluggy, exporte as credenciais no shell (nunca num arquivo) e suba a API:
+
+```sh
+export PLUGGY_CLIENT_ID=...
+export PLUGGY_CLIENT_SECRET=...
+make run-devauth OPENFINANCE_PROVIDER=pluggy
+curl -X POST localhost:8080/v1/portfolio/connections -H "Authorization: Bearer voce@example.com" -d '{"item_id":"<item da sandbox>"}'
+```
+
+O `item_id` sai do widget da Pluggy ou do painel da sandbox.
 
 ## Testes
 
